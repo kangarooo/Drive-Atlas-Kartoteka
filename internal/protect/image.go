@@ -125,6 +125,9 @@ func MountImage(image string) (Mounted, error) {
 	m := Mounted{Image: abs}
 	switch runtime.GOOS {
 	case "linux":
+		if os.Geteuid() == 0 {
+			return mountAsRoot(m)
+		}
 		if _, err := exec.LookPath("udisksctl"); err != nil {
 			return m, errors.New("udisksctl (udisks2) is needed; or as root: losetup -fP --show -r " + abs + " and mount the partitions read-only")
 		}
@@ -199,6 +202,15 @@ func UnmountImage(m Mounted) error {
 	case "linux":
 		for _, v := range m.Volumes {
 			_ = exec.Command("umount", v).Run()
+		}
+		if os.Geteuid() == 0 {
+			for _, v := range m.Volumes {
+				_ = os.Remove(v) // the mount points made by mountAsRoot
+			}
+			if out, err := exec.Command("losetup", "-d", m.Device).CombinedOutput(); err != nil {
+				return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+			}
+			return nil
 		}
 		parts, _ := filepath.Glob(m.Device + "p*")
 		for _, p := range append(parts, m.Device) {
@@ -372,4 +384,37 @@ func dirSize(dir string) int64 {
 		return nil
 	})
 	return n
+}
+
+// mountAsRoot opens an image with losetup and mounts its partitions
+// read-only under /mnt/drive-atlas-<loop> (Linux, as root).
+func mountAsRoot(m Mounted) (Mounted, error) {
+	out, err := exec.Command("losetup", "-f", "-P", "-r", "--show", m.Image).CombinedOutput()
+	if err != nil {
+		return m, fmt.Errorf("losetup: %s", strings.TrimSpace(string(out)))
+	}
+	m.Device = strings.TrimSpace(string(out))
+	_ = exec.Command("udevadm", "settle").Run()
+	parts, _ := filepath.Glob(m.Device + "p*")
+	if len(parts) == 0 {
+		parts = []string{m.Device}
+	}
+	sort.Strings(parts)
+	for _, p := range parts {
+		dir := "/mnt/drive-atlas-" + filepath.Base(p)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			continue
+		}
+		if out, err := exec.Command("mount", "-o", "ro", p, dir).CombinedOutput(); err != nil {
+			_ = os.Remove(dir)
+			_ = out
+			continue
+		}
+		m.Volumes = append(m.Volumes, dir)
+	}
+	if len(m.Volumes) == 0 {
+		_ = exec.Command("losetup", "-d", m.Device).Run()
+		return m, errors.New("the image opened, but no partition could be mounted (unknown file system, or encrypted)")
+	}
+	return m, nil
 }

@@ -5,6 +5,75 @@ on:
     branches: [main]
     tags: ["v*", "[0-9]*"]
   pull_request:
+  disk-images:
+    # Opens real disk images with each system's own tools.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build the image test
+        run: go test -c -o imgtest${{ runner.os == 'Windows' && '.exe' || '' }} ./internal/protect
+      - name: Linux – ext4 images (whole-disk with a partition table, and a bare file system)
+        if: runner.os == 'Linux'
+        run: |
+          set -e
+          mkdir -p tree/etc tree/usr tree/home/anna/Documents tree/home/anna/.config/obs-studio
+          echo thesis > tree/home/anna/Documents/thesis.txt
+          echo '{}' > tree/home/anna/.config/obs-studio/scenes.json
+          mkfs.ext4 -q -F -d tree bare.img 16M
+          truncate -s 40M disk.img
+          echo 'start=2048, type=83' | sfdisk -q disk.img
+          mkfs.ext4 -q -F -E offset=1048576 -d tree disk.img 30M
+          for img in bare.img disk.img; do
+            echo "== $img"
+            sudo KART_IMAGE_TEST="$PWD/$img" KART_IMAGE_USER=anna ./imgtest -test.run TestRealImage -test.v
+          done
+      - name: macOS – raw FAT32 image of an old Windows disk
+        if: runner.os == 'macOS'
+        run: |
+          set -e
+          hdiutil create -size 40m -fs "MS-DOS FAT32" -volname OLDPC -layout MBRSPUD -o old >/dev/null
+          hdiutil attach old.dmg -mountpoint /Volumes/OLDPC >/dev/null
+          mkdir -p /Volumes/OLDPC/Windows/System32 "/Volumes/OLDPC/Users/Janis/Documents" "/Volumes/OLDPC/Users/Janis/AppData/Roaming/obs-studio"
+          echo thesis > /Volumes/OLDPC/Users/Janis/Documents/thesis.txt
+          echo '{}' > /Volumes/OLDPC/Users/Janis/AppData/Roaming/obs-studio/scenes.json
+          hdiutil detach /Volumes/OLDPC >/dev/null
+          hdiutil convert old.dmg -format UDTO -o old >/dev/null
+          mv old.cdr old.img
+          KART_IMAGE_TEST="$PWD/old.img" KART_IMAGE_USER=Janis ./imgtest -test.run TestRealImage -test.v
+      - name: Windows – NTFS VHDX of an old Windows disk
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vhd = Join-Path $PWD 'old.vhdx'
+          @"
+          create vdisk file="$vhd" maximum=64 type=expandable
+          select vdisk file="$vhd"
+          attach vdisk
+          create partition primary
+          format fs=ntfs quick label=OLDPC
+          assign letter=Q
+          "@ | Set-Content dp1.txt
+          diskpart /s dp1.txt | Out-Null
+          New-Item -ItemType Directory -Force Q:\Windows\System32, Q:\Users\Janis\Documents, Q:\Users\Janis\AppData\Roaming\obs-studio | Out-Null
+          Set-Content Q:\Users\Janis\Documents\thesis.txt 'thesis'
+          Set-Content Q:\Users\Janis\AppData\Roaming\obs-studio\scenes.json '{}'
+          @"
+          select vdisk file="$vhd"
+          detach vdisk
+          "@ | Set-Content dp2.txt
+          diskpart /s dp2.txt | Out-Null
+          $env:KART_IMAGE_TEST = $vhd
+          $env:KART_IMAGE_USER = 'Janis'
+          .\imgtest.exe -test.run TestRealImage -test.v
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
   release:
     types: [published]
   workflow_dispatch:
@@ -28,6 +97,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Install rclone and compressors (Linux) for the real-world tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y rclone zstd bzip2 >/dev/null
       - run: go vet ./...
       - run: go test ./...
       - name: Smoke test
