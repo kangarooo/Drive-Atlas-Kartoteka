@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -156,6 +157,9 @@ func TestScanAndDupes(t *testing.T) {
 		}
 		if e.Path == "Shoot/B.jpg" {
 			found = true
+			if e.Created == 0 && (runtime.GOOS == "windows" || runtime.GOOS == "darwin") {
+				t.Fatal("creation time not stored")
+			}
 			if e.Camera != "NIKON Z 6" || e.Taken == 0 || !e.Thumb {
 				t.Fatalf("B.jpg = %+v", e)
 			}

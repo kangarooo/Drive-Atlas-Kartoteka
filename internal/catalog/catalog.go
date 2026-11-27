@@ -64,7 +64,8 @@ type Drive struct {
 type Entry struct {
 	Path      string `json:"p"`
 	Size      int64  `json:"s,omitempty"`
-	ModTime   int64  `json:"m,omitempty"` // unix seconds
+	ModTime   int64  `json:"m,omitempty"`  // modified, unix seconds
+	Created   int64  `json:"cr,omitempty"` // created (birth time), unix seconds; 0 where the file system doesn't record it
 	IsDir     bool   `json:"d,omitempty"`
 	QuickHash string `json:"q,omitempty"`  // hash of size + first/last 64 KiB
 	Hash      string `json:"h,omitempty"`  // full-content SHA-256 hash

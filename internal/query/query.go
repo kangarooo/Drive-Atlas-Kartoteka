@@ -29,31 +29,36 @@ import (
 
 // Query is a parsed search.
 type Query struct {
-	Terms    []string
-	Not      []string
-	Exts     map[string]bool
-	Types    map[string]bool
-	Drive    string
-	Online   int // 0 any, 1 online only, -1 offline only
-	MinSize  int64
-	MaxSize  int64
-	After    time.Time
-	Before   time.Time
-	Camera   string
-	DirsOnly bool
-	FileOnly bool
-	Tags     []string // what the picture shows: tag:dog, what:sunset
-	MinStars int      // rating>=N (1–5)
-	MaxStars int      // rating<=N
-	Rejected int      // 1 only rejected, -1 hide rejected
-	Label    string   // colour label
+	Terms   []string
+	Not     []string
+	Exts    map[string]bool
+	Types   map[string]bool
+	Drive   string
+	Online  int // 0 any, 1 online only, -1 offline only
+	MinSize int64
+	MaxSize int64
+	After   time.Time
+	Before  time.Time
+	// Creation and modification dates on their own (date:/after:/before:
+	// use the photo's capture date, else the modified date).
+	CreatedAfter, CreatedBefore   time.Time
+	ModifiedAfter, ModifiedBefore time.Time
+	Camera                        string
+	DirsOnly                      bool
+	FileOnly                      bool
+	Tags                          []string // what the picture shows: tag:dog, what:sunset
+	MinStars                      int      // rating>=N (1–5)
+	MaxStars                      int      // rating<=N
+	Rejected                      int      // 1 only rejected, -1 hide rejected
+	Label                         string   // colour label
 }
 
 // Empty reports whether the query has no conditions at all.
 func (q Query) Empty() bool {
 	return len(q.Terms) == 0 && len(q.Not) == 0 && len(q.Exts) == 0 && len(q.Types) == 0 &&
 		q.Drive == "" && q.Online == 0 && q.MinSize == 0 && q.MaxSize == 0 &&
-		q.After.IsZero() && q.Before.IsZero() && q.Camera == "" && !q.DirsOnly && !q.FileOnly && len(q.Tags) == 0 &&
+		q.After.IsZero() && q.Before.IsZero() && q.CreatedAfter.IsZero() && q.CreatedBefore.IsZero() &&
+		q.ModifiedAfter.IsZero() && q.ModifiedBefore.IsZero() && q.Camera == "" && !q.DirsOnly && !q.FileOnly && len(q.Tags) == 0 &&
 		q.MinStars == 0 && q.MaxStars == 0 && q.Rejected == 0 && q.Label == ""
 }
 
@@ -159,6 +164,31 @@ func Parse(s string) (Query, error) {
 				return q, err
 			}
 			q.After, q.Before = a, b
+		case hasKey && (key == "created" || key == "modified"):
+			a, b, err := parseDateRange(val)
+			if err != nil {
+				return q, err
+			}
+			if key == "created" {
+				q.CreatedAfter, q.CreatedBefore = a, b
+			} else {
+				q.ModifiedAfter, q.ModifiedBefore = a, b
+			}
+		case hasKey && (key == "created-after" || key == "created-before" || key == "modified-after" || key == "modified-before"):
+			a, _, err := parseDateRange(val)
+			if err != nil {
+				return q, err
+			}
+			switch key {
+			case "created-after":
+				q.CreatedAfter = a
+			case "created-before":
+				q.CreatedBefore = a
+			case "modified-after":
+				q.ModifiedAfter = a
+			default:
+				q.ModifiedBefore = a
+			}
 		case hasKey && key == "after":
 			a, _, err := parseDateRange(val)
 			if err != nil {
@@ -320,6 +350,9 @@ func (q Query) MatchEntry(e catalog.Entry) bool {
 	if q.Camera != "" && !strings.Contains(strings.ToLower(e.Camera), q.Camera) {
 		return false
 	}
+	if !inRange(e.Created, q.CreatedAfter, q.CreatedBefore) || !inRange(e.ModTime, q.ModifiedAfter, q.ModifiedBefore) {
+		return false
+	}
 	if !q.After.IsZero() || !q.Before.IsZero() {
 		ts := e.Taken
 		if ts == 0 {
@@ -388,4 +421,23 @@ func Run(store *catalog.Store, q Query, online map[string]bool, limit int) ([]Hi
 		}
 	}
 	return hits, total, nil
+}
+
+// inRange checks a unix time against [after, before); with neither set every
+// time matches, and an unknown time (0) matches no range.
+func inRange(unix int64, after, before time.Time) bool {
+	if after.IsZero() && before.IsZero() {
+		return true
+	}
+	if unix == 0 {
+		return false
+	}
+	t := time.Unix(unix, 0)
+	if !after.IsZero() && t.Before(after) {
+		return false
+	}
+	if !before.IsZero() && !t.Before(before) {
+		return false
+	}
+	return true
 }

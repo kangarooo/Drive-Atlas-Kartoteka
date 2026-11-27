@@ -532,6 +532,9 @@ func (a *app) renderPreview(w, h int) []string {
 		kv("Size", format.Size(e.Size))
 		kv("Kind", string(media.KindOf(e.Ext())))
 	}
+	if e.Created != 0 {
+		kv("Created", format.Date(e.Created))
+	}
 	kv("Modified", format.Date(e.ModTime))
 	if e.Taken != 0 {
 		kv("Taken", format.Date(e.Taken))

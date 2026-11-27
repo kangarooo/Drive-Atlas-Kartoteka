@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/btime"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/cull"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
@@ -186,6 +187,9 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 		}
 		rel = filepath.ToSlash(rel)
 		e := catalog.Entry{Path: rel, ModTime: info.ModTime().Unix()}
+		if bt, ok := btime.Get(p, info); ok {
+			e.Created = bt.Unix()
+		}
 		if de.IsDir() {
 			e.IsDir = true
 			res.Dirs++

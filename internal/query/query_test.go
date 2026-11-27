@@ -82,3 +82,31 @@ func TestMatchDrive(t *testing.T) {
 		}
 	}
 }
+
+func TestCreatedAndModified(t *testing.T) {
+	created := time.Date(2023, 5, 10, 12, 0, 0, 0, time.Local).Unix()
+	modified := time.Date(2025, 1, 2, 12, 0, 0, 0, time.Local).Unix()
+	e := catalog.Entry{Path: "Docs/a.pdf", Size: 10, Created: created, ModTime: modified}
+	unknown := catalog.Entry{Path: "Docs/b.pdf", Size: 10, ModTime: modified} // FS without creation time
+	for q, want := range map[string][2]bool{
+		"created:2023":              {true, false},
+		"created:2023-05":           {true, false},
+		"created:2024":              {false, false},
+		"created-after:2023-05-01":  {true, false},
+		"created-before:2023-05-10": {false, false},
+		"modified:2025":             {true, true},
+		"modified-before:2025":      {false, false},
+		"modified-after:2024-12-31": {true, true},
+	} {
+		p, err := Parse(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.MatchEntry(e); got != want[0] {
+			t.Errorf("%q on known = %v", q, got)
+		}
+		if got := p.MatchEntry(unknown); got != want[1] {
+			t.Errorf("%q on unknown creation = %v", q, got)
+		}
+	}
+}

@@ -37,7 +37,7 @@ Linux** in two forms that share one catalog:
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v1.2.1)
+## What it does (v1.3.0)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -46,7 +46,9 @@ Linux** in two forms that share one catalog:
   serial, capacity and file system. A cloned drive is detected and gets its
   own identity.
 - **Works with unplugged drives.** The full folder tree of each drive is stored
-  on your computer. Unplugged drives stay browsable and searchable (`○`) and
+  on your computer, with every file's name, full path, extension, size,
+  **creation date**, modified date and (for photos) capture date and camera.
+  See [What is stored](#what-is-stored-for-every-file). Unplugged drives stay browsable and searchable (`○`) and
   show when they were last seen, how full they were and where they are kept
   ("shelf B").
 - **Syncs itself.** When a catalogued drive is plugged in again, its catalog is
@@ -171,6 +173,10 @@ Letter case doesn't matter.
 | From a date on | `after:2024-01-01` | Accepts `2024`, `2024-06` or `2024-06-14` |
 | Before a date | `before:2025` | Before the start of that year, month or day |
 | Camera model | `camera:r5` | Camera name contains *r5*, e.g. *Canon EOS R5* |
+| **Created** in a year, month or day | `created:2023`, `created:2023-05` | When the file was created. Files whose file system doesn't record it (FAT camera cards, some network shares) never match |
+| Created from / before a date | `created-after:2023-01-01`, `created-before:2024` | |
+| **Modified** in a year, month or day | `modified:2025-01` | Only the modified date, never the capture date |
+| Modified from / before a date | `modified-after:2025-01-01`, `modified-before:2025-06` | |
 
 **File types** used by `type:`
 
@@ -430,7 +436,7 @@ and explained: restore them with Clonezilla/Rescuezilla.
 | `kart drives [--json]` | List catalogued drives (online/offline) and new connected ones |
 | `kart add <path>` | Register the drive containing `<path>` and scan it. Use `--label`, `--location`, `--role`, `--no-marker`, `--thumbs none\|cover\|all\|large`, `--hash none\|quick\|full`, `--whole`, `--no-scan` |
 | `kart scan [drive…]` | Rescan connected drives (all of them if none is given); `--thumbs` changes the preview setting |
-| `kart ls <drive>[:folder] [-r]` | List a folder from the catalog, even offline (`-r` = everything inside) |
+| `kart ls <drive>[:folder] [-r] [-l] [--json]` | List a folder from the catalog, even offline (`-r` = everything inside, `-l` = created / modified / taken dates, `--json` = every stored field) |
 | `kart search <query>` | Search every drive (`--limit N`, `--json`) |
 | `kart dupes` | Duplicate files across drives (see above) |
 | `kart open <drive>:<path>` | Open a file in its default app |
@@ -505,6 +511,7 @@ Every idea collected for this project so far, and where it stands.
 | A name for the app | Drive Atlas · Kartoteka (`kart`) |
 | Don't show system partitions (e.g. `kubuntu_boot`); offer the home folder | Boot/EFI/recovery hidden; *This computer – home folder* and folders inside it |
 | Ideas from Offline Files: update when a drive is plugged in, drives overview, favorites | Auto-sync, overview with free space, favorites |
+| Store names, full paths, sizes, extensions, **creation dates**, modified dates and photo capture dates (as Offline Files does) | All kept in the catalog; creation dates since 1.3 – see [What is stored](#what-is-stored-for-every-file) |
 | Ideas from LightCraft: browse photos on unplugged drives | Offline covers and large previews |
 
 ### Not built yet
@@ -545,6 +552,34 @@ installers (1.0). Code signing switches on as soon as certificates are added
 | **0.8** – Understand | On-device photo content search; Spotlight / Windows Search / KDE / GNOME integration |
 | **0.9** – Work with other apps | LightCraft-style folder stores and XMP sidecars, Lightroom catalog awareness, culling mode |
 | **1.0** ✔ | App window, `.deb` package, signing ready for certificates, side-by-side panels in the terminal UI, plugins and hooks, QR drive labels |
+
+## What is stored for every file
+
+Everything below is kept in the catalog, so it can be seen and searched while
+the drive is unplugged.
+
+| Stored | Example | Search with | Shown in |
+|---|---|---|---|
+| Name | `IMG_0423.CR3` | any word: `IMG_0423` | everywhere |
+| Full path on the drive | `Clients/Smith/2024-06-14/IMG_0423.CR3` | words, `dir`, `drive:` | breadcrumbs, preview, `kart ls -r` |
+| Extension | `cr3` | `ext:cr3`, `type:raw` | `kart ls --json`, `kart search --json` |
+| Size | `41 MB` | `size>20mb` | everywhere |
+| **Creation date** | `2024-06-14 15:31` | `created:`, `created-after:`, `created-before:` | preview (*Created*), `kart ls -l`, JSON |
+| Modified date | `2024-06-20 09:02` | `modified:`, `modified-after:`, `modified-before:` | preview (*Modified*), `kart ls`, JSON |
+| Photo capture date (EXIF) | `2024-06-14 15:30` | `date:`, `after:`, `before:` | preview (*Taken*), `kart ls -l`, JSON |
+| Camera model (EXIF) | `Canon EOS R5` | `camera:r5` | preview, JSON |
+| Folders and their contents | 412 files, 9.8 GB | `dir` | folder cards, sizes |
+| Hashes (when computed) | SHA-256 | – | *Copies elsewhere*, duplicates |
+| Ratings, colour labels, photo words, favorites | ★★★★, Green, `dog sunset` | `rating>=3`, `label:green`, `tag:dog` | preview, culling |
+
+Where the creation date comes from: Windows and macOS always record it. Linux
+reads it with `statx` (kernel 4.11+) on file systems that record it (ext4,
+btrfs, XFS, NTFS, exFAT). FAT camera cards and some network shares don't record
+it; those files simply have no creation date. Drives catalogued before 1.3 get
+their creation dates at the next sync or `kart scan`.
+
+`kart ls <drive>:<folder> -l` lists size, created, modified and taken dates;
+`kart ls … --json` gives every stored field.
 
 ## Where the catalog lives
 

@@ -657,24 +657,26 @@ func (s *server) handleDrives(w http.ResponseWriter, r *http.Request) {
 }
 
 type entryJSON struct {
-	Name   string `json:"name"`
-	Path   string `json:"path"`
-	Dir    bool   `json:"dir"`
-	Size   int64  `json:"size"`
-	MTime  int64  `json:"mtime"`
-	Taken  int64  `json:"taken,omitempty"`
-	Camera string `json:"camera,omitempty"`
-	Tags   string `json:"tags,omitempty"`
-	Rating int    `json:"rating,omitempty"`
-	Label  string `json:"label,omitempty"`
-	Kind   string `json:"kind"`
-	Files  int    `json:"files,omitempty"`
-	Thumb  bool   `json:"thumb"` // a preview can be shown (saved, or can be made now)
-	Fav    bool   `json:"fav,omitempty"`
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Dir     bool   `json:"dir"`
+	Size    int64  `json:"size"`
+	MTime   int64  `json:"mtime"`
+	Created int64  `json:"created,omitempty"`
+	Ext     string `json:"ext,omitempty"`
+	Taken   int64  `json:"taken,omitempty"`
+	Camera  string `json:"camera,omitempty"`
+	Tags    string `json:"tags,omitempty"`
+	Rating  int    `json:"rating,omitempty"`
+	Label   string `json:"label,omitempty"`
+	Kind    string `json:"kind"`
+	Files   int    `json:"files,omitempty"`
+	Thumb   bool   `json:"thumb"` // a preview can be shown (saved, or can be made now)
+	Fav     bool   `json:"fav,omitempty"`
 }
 
 func (s *server) entryJSON(d catalog.Drive, v *view, e catalog.Entry, online bool) entryJSON {
-	j := entryJSON{Name: e.Name(), Path: e.Path, Dir: e.IsDir, Size: e.Size, MTime: e.ModTime,
+	j := entryJSON{Name: e.Name(), Path: e.Path, Dir: e.IsDir, Size: e.Size, MTime: e.ModTime, Created: e.Created, Ext: e.Ext(),
 		Taken: e.Taken, Camera: e.Camera, Tags: strings.TrimSpace(strings.ReplaceAll(e.Tags, "~ai", "")), Rating: e.Rating, Label: e.Label, Kind: string(media.KindOf(e.Ext()))}
 	if e.IsDir {
 		j.Kind = "folder"

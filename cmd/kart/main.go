@@ -42,7 +42,8 @@ Usage:
   kart drives                  list catalogued drives (online/offline) and new ones
   kart add <path> [flags]      add the drive containing <path> and scan it
   kart scan [drive] [flags]    rescan a connected drive (all connected if omitted)
-  kart ls <drive>[:folder]     list a folder from the catalog (works offline)
+  kart ls <drive>[:folder]     list a folder from the catalog (works offline);
+                               -l: created/modified/taken dates, --json: every stored field
   kart search <query…>         search all drives, e.g. kart search ext:cr2 smith
   kart dupes [flags]           find duplicate files across all drives
   kart open <drive>:<path>     open a file in its usual app (drive must be connected)
@@ -113,6 +114,7 @@ or your config folder (see "kart version").
 Search syntax: words, -exclude, ext:jpg,cr2  type:raw|photo|video|doc
   drive:<label>  online  offline  size>10mb  size<1g  date:2024-06
   after:2024-01-01  before:2025  camera:r5  dir  file
+  created:2024-06  created-after:  created-before:  modified:2025  modified-after:  modified-before:
 `
 
 func main() {
@@ -590,12 +592,14 @@ func splitRef(s string) (string, string) {
 func cmdLs(st *catalog.Store, args []string) error {
 	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
 	recursive := fs.Bool("r", false, "list recursively")
+	long := fs.Bool("l", false, "long list: created, modified and photo-taken dates too")
+	asJSON := fs.Bool("json", false, "output JSON with every stored field")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: kart ls <drive>[:folder] [-r]")
+		return errors.New("usage: kart ls <drive>[:folder] [-r] [-l] [--json]")
 	}
 	ref, dir := splitRef(pos[0])
 	d, err := st.FindDrive(ref)
@@ -625,15 +629,54 @@ func cmdLs(st *catalog.Store, args []string) error {
 		}
 		return strings.ToLower(rows[i].Path) < strings.ToLower(rows[j].Path)
 	})
+	if *asJSON {
+		type row struct {
+			Name     string `json:"name"`
+			Path     string `json:"path"`
+			Dir      bool   `json:"dir,omitempty"`
+			Ext      string `json:"ext,omitempty"`
+			Size     int64  `json:"size"`
+			Created  string `json:"created,omitempty"`
+			Modified string `json:"modified"`
+			Taken    string `json:"taken,omitempty"`
+			Camera   string `json:"camera,omitempty"`
+		}
+		iso := func(u int64) string {
+			if u == 0 {
+				return ""
+			}
+			return time.Unix(u, 0).Format(time.RFC3339)
+		}
+		out := []row{}
+		for _, e := range rows {
+			ext := e.Ext()
+			if e.IsDir {
+				ext = ""
+			}
+			out = append(out, row{e.Name(), e.Path, e.IsDir, ext, e.Size, iso(e.Created), iso(e.ModTime), iso(e.Taken), e.Camera})
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(out)
+	}
+	if *long {
+		fmt.Println(color(fmt.Sprintf("%9s  %-16s  %-16s  %-16s  %s", "Size", "Created", "Modified", "Taken", "Name"), "\x1b[1m"))
+	}
 	for _, e := range rows {
 		name := e.Name()
 		if *recursive {
 			name = e.Path
 		}
-		if e.IsDir {
-			fmt.Printf("%9s  %16s  %s/\n", "", format.Date(e.ModTime), color(name, "\x1b[36m"))
+		size := ""
+		if !e.IsDir {
+			size = format.Size(e.Size)
 		} else {
-			fmt.Printf("%9s  %16s  %s\n", format.Size(e.Size), format.Date(e.ModTime), name)
+			name = color(name+"/", "\x1b[36m")
+		}
+		if *long {
+			fmt.Printf("%9s  %-16s  %-16s  %-16s  %s\n", size, format.Date(e.Created), format.Date(e.ModTime), format.Date(e.Taken), name)
+		} else {
+			fmt.Printf("%9s  %16s  %s\n", size, format.Date(e.ModTime), name)
 		}
 	}
 	return nil
@@ -691,12 +734,16 @@ func cmdSearch(st *catalog.Store, args []string) error {
 			Path    string `json:"path"`
 			Size    int64  `json:"size"`
 			Dir     bool   `json:"dir,omitempty"`
+			Ext     string `json:"ext,omitempty"`
+			Created int64  `json:"created,omitempty"`
 			ModTime int64  `json:"modTime"`
 			Taken   int64  `json:"taken,omitempty"`
+			Camera  string `json:"camera,omitempty"`
 		}
 		out := []row{}
 		for _, h := range hits {
-			out = append(out, row{h.Drive.Label, h.Drive.ID, h.Online, h.Entry.Path, h.Entry.Size, h.Entry.IsDir, h.Entry.ModTime, h.Entry.Taken})
+			out = append(out, row{h.Drive.Label, h.Drive.ID, h.Online, h.Entry.Path, h.Entry.Size, h.Entry.IsDir,
+				h.Entry.Ext(), h.Entry.Created, h.Entry.ModTime, h.Entry.Taken, h.Entry.Camera})
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")

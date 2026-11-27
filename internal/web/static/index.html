@@ -604,7 +604,7 @@ async function renderPreview() {
   const add = (k, v) => { if (v) kv.append(el("dt", {}, k), el("dd", {}, v)); };
   if (e.dir) { add("Contents", `${int(e.files)} files`); add("Size", size(e.size)); }
   else { add("Size", size(e.size)); add("Kind", e.kind); }
-  add("Taken", datetime(e.taken)); add("Camera", e.camera); add("Shows", e.tags); add("Rating", e.rating === -1 ? "rejected" : e.rating ? "★".repeat(e.rating) : ""); add("Label", e.label); add("Modified", datetime(e.mtime));
+  add("Taken", datetime(e.taken)); add("Camera", e.camera); add("Shows", e.tags); add("Rating", e.rating === -1 ? "rejected" : e.rating ? "★".repeat(e.rating) : ""); add("Label", e.label); add("Created", datetime(e.created)); add("Modified", datetime(e.mtime));
   add("Folder", parentOf(e.path) || "/");
   pv.append(kv);
   const online = d && d.online;
