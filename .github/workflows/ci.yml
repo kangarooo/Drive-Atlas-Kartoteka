@@ -54,4 +54,11 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --title "Drive Atlas $GITHUB_REF_NAME"
+        # Works both for a tag pushed from git and for a release created on
+        # github.com (which creates the tag first).
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --title "Drive Atlas $GITHUB_REF_NAME"
+          fi
