@@ -195,7 +195,7 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 		e.Size = info.Size()
 		// Keep hashes and metadata from the previous scan if the file is unchanged.
 		if pe, ok := prev[rel]; ok && pe.Size == e.Size && pe.ModTime == e.ModTime {
-			e.QuickHash, e.Hash, e.Taken, e.Camera, e.Thumb, e.PHash = pe.QuickHash, pe.Hash, pe.Taken, pe.Camera, pe.Thumb, pe.PHash
+			e.QuickHash, e.Hash, e.Taken, e.Camera, e.Thumb, e.PHash, e.Tags = pe.QuickHash, pe.Hash, pe.Taken, pe.Camera, pe.Thumb, pe.PHash, pe.Tags
 		}
 		if (opt.Hash == "quick" || opt.Hash == "full") && e.QuickHash == "" && e.Size > 0 {
 			if h, err := dupes.QuickHash(p, e.Size); err == nil {
@@ -327,10 +327,11 @@ func makeThumbs(store *catalog.Store, driveID, root string, entries []catalog.En
 			for j := range ch {
 				e := entries[j.idx]
 				src := filepath.Join(root, filepath.FromSlash(e.Path))
-				data, _, ph, err := media.ThumbnailHash(src, e.Ext(), opt.ThumbSize)
+				data, _, ph, tags, err := media.ThumbnailInfo(src, e.Ext(), opt.ThumbSize)
 				if err == nil {
 					mu.Lock()
 					entries[j.idx].PHash = media.FormatFingerprint(ph)
+					entries[j.idx].Tags = media.MergeTags(strings.Fields(entries[j.idx].Tags), tags)
 					mu.Unlock()
 					if os.WriteFile(j.dest, data, 0o644) == nil {
 						atomic.AddInt64(&made, 1)

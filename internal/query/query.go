@@ -41,13 +41,14 @@ type Query struct {
 	Camera   string
 	DirsOnly bool
 	FileOnly bool
+	Tags     []string // what the picture shows: tag:dog, what:sunset
 }
 
 // Empty reports whether the query has no conditions at all.
 func (q Query) Empty() bool {
 	return len(q.Terms) == 0 && len(q.Not) == 0 && len(q.Exts) == 0 && len(q.Types) == 0 &&
 		q.Drive == "" && q.Online == 0 && q.MinSize == 0 && q.MaxSize == 0 &&
-		q.After.IsZero() && q.Before.IsZero() && q.Camera == "" && !q.DirsOnly && !q.FileOnly
+		q.After.IsZero() && q.Before.IsZero() && q.Camera == "" && !q.DirsOnly && !q.FileOnly && len(q.Tags) == 0
 }
 
 // Parse parses a query string.
@@ -98,6 +99,8 @@ func Parse(s string) (Query, error) {
 				}
 				q.Types[strings.TrimSuffix(t, "s")] = true
 			}
+		case hasKey && (key == "tag" || key == "what" || key == "ko"):
+			q.Tags = append(q.Tags, val)
 		case hasKey && key == "drive":
 			q.Drive = val
 		case hasKey && key == "camera":
@@ -222,12 +225,18 @@ func (q Query) MatchEntry(e catalog.Entry) bool {
 	}
 	p := strings.ToLower(e.Path)
 	for _, t := range q.Terms {
-		if !strings.Contains(p, t) {
+		// A word matches the path, or what the picture shows.
+		if !strings.Contains(p, t) && !hasTag(e.Tags, t) {
 			return false
 		}
 	}
 	for _, t := range q.Not {
-		if strings.Contains(p, t) {
+		if strings.Contains(p, t) || hasTag(e.Tags, t) {
+			return false
+		}
+	}
+	for _, t := range q.Tags {
+		if !hasTag(e.Tags, t) {
 			return false
 		}
 	}
@@ -266,6 +275,28 @@ func (q Query) MatchEntry(e catalog.Entry) bool {
 	}
 	return true
 }
+
+// hasTag reports whether a picture's tags hold the word (in English, or the
+// English for a Latvian word); "sun" also finds "sunset".
+func hasTag(tags, word string) bool {
+	if tags == "" {
+		return false
+	}
+	for _, w := range expandWord(word) {
+		for _, t := range strings.Fields(tags) {
+			if t == w || strings.HasPrefix(t, w) && len(w) >= 3 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// expandWord is set by the understand package (Latvian → English words).
+var expandWord = func(w string) []string { return []string{w} }
+
+// SetWordExpander installs the translation used for picture words.
+func SetWordExpander(f func(string) []string) { expandWord = f }
 
 // Hit is a search result.
 type Hit struct {

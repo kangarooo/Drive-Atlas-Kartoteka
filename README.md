@@ -31,13 +31,13 @@ Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-**Contents:** [What it does](#what-it-does-v070) ·
+**Contents:** [What it does](#what-it-does-v080) ·
 [Install](#install) · [Quick start](#quick-start) ·
 [Search and filters](#search-and-filters) · [Commands](#commands) ·
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v0.7.0)
+## What it does (v0.8.0)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -314,6 +314,24 @@ with rclone). The password is used once and never saved.
 In the window app: the **Protect** tab, which also offers connected camera
 cards (drives with a DCIM folder) as offload sources.
 
+## Understand (v0.8)
+
+Find photos by what they show, even on unplugged drives. Everything runs on
+this computer; nothing is uploaded.
+
+| Command | What it does |
+|---|---|
+| `kart understand` | Tags photos by colour and light: `sunset`, `night`, `dark`, `bright`, `sky`, `water`, `greenery`, `black-and-white`, and `graphic` for logos and screenshots. New scans do this by themselves. Saved previews are used, so photos on unplugged drives are covered when they were scanned with `--thumbs all` or `large` |
+| `kart understand --ai` | Also describes each photo with a **local vision model** through [Ollama](https://ollama.com) (`ollama pull moondream`, or llava): `dog`, `wedding`, `cake`, `mountains`… Photos already described are skipped; `--redo` does them again, `--limit` stops early |
+| `kart search sunset` · `kart search tag:dog` | Plain search words also match what the photo shows; `tag:` / `what:` match only that. **Latvian works too:** `suns`, `kāzas`, `saulriets`, `jūra`, `mežs`… |
+| `kart words` | The photo words in the catalog, most common first |
+| `kart index-desktop` | Writes one small page per folder into `Documents/Drive Atlas index`. **Spotlight, Windows Search and KDE/GNOME search** index it, so typing a file name in your computer's own search tells you which unplugged drive has it. Only its own pages are ever replaced or removed |
+
+In the window app: the **Drives** page has a *Find photos by what they show*
+panel with the most common words (click one to search) and buttons for
+tagging, describing with the vision model, and updating the computer's own
+search. The preview panel shows what a photo shows.
+
 ## Commands
 
 | Command | What it does |
@@ -414,8 +432,8 @@ Every idea collected for this project so far, and where it stands.
 | ~~Merge top folders so they're less nested~~ **done in 0.4** | Collapse single-folder chains, double folders after unzipping and repeated names; keep meaningful levels (RAW/Edited/Export) and folders other programs rely on (DCIM, Lightroom, `.git`) |
 | ~~Backup before reinstalling~~ **done in 0.7**, to a backup drive or online storage | "Before reinstall" mode: find what isn't saved anywhere else, encrypted backup (restic/kopia, rclone), checklist (installed apps, licences, browser profiles, mail, keys), restore wizard |
 | ~~Near-duplicates~~ **done in 0.4** (resized or re-exported copies) | Visual fingerprints; RAW+JPEG pairs treated as one |
-| Offline Files: recognise what's in photos | On-device photo understanding ("dog", "sunset", also in Latvian), searchable while unplugged |
-| Offline Files: system search integration | Find unplugged-drive files from Spotlight, Windows Search, KDE/GNOME search |
+| ~~Offline Files: recognise what's in photos~~ **done in 0.8** (colour tags built in; objects with a local Ollama model) | On-device photo understanding ("dog", "sunset", also in Latvian), searchable while unplugged |
+| ~~Offline Files: system search integration~~ **done in 0.8** (HTML index pages the system search reads) | Find unplugged-drive files from Spotlight, Windows Search, KDE/GNOME search |
 | LightCraft: per-folder stores | XMP sidecars or a hidden per-folder store, relative paths so moved folders keep their metadata, conflict detection |
 | superfile: side-by-side panels | Two file panels with copy, move and compare in the terminal UI |
 

@@ -29,15 +29,22 @@ func Thumbnail(path, ext string, maxPx int) ([]byte, Meta, error) {
 // ThumbnailHash is Thumbnail that also returns the picture's visual
 // fingerprint (see Fingerprint).
 func ThumbnailHash(path, ext string, maxPx int) ([]byte, Meta, uint64, error) {
+	b, m, h, _, err := ThumbnailInfo(path, ext, maxPx)
+	return b, m, h, err
+}
+
+// ThumbnailInfo is Thumbnail that also returns the visual fingerprint and
+// the colour tags (see ColourTags).
+func ThumbnailInfo(path, ext string, maxPx int) ([]byte, Meta, uint64, []string, error) {
 	small, meta, err := Preview(path, ext, maxPx)
 	if err != nil {
-		return nil, meta, 0, err
+		return nil, meta, 0, nil, err
 	}
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, small, &jpeg.Options{Quality: 80}); err != nil {
-		return nil, meta, 0, err
+		return nil, meta, 0, nil, err
 	}
-	return out.Bytes(), meta, Fingerprint(small), nil
+	return out.Bytes(), meta, Fingerprint(small), ColourTags(small), nil
 }
 
 // Preview returns the picture scaled to at most maxPx on its long side and

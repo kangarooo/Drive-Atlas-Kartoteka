@@ -80,6 +80,12 @@ Protect:
   kart reinstall check|backup --to <drive>:<folder>|restore <folder>
                                what is only on this computer; back it up; put it back
 
+Understand (on this computer only):
+  kart understand [--ai]       tag photos by colour and light; --ai: describe them with a local
+                               vision model (Ollama) – then search "dog", "sunset", "suns"…
+  kart words                   the photo words in the catalog
+  kart index-desktop           pages for Spotlight / Windows Search / KDE / GNOME search
+
   kart plans · kart plan <id> · kart plan rm <id>
   kart apply <id> [--dry-run]  carry out a plan (steps on unplugged drives wait)
   kart undo <id>               undo a plan
@@ -221,6 +227,12 @@ func run(args []string) error {
 		return cmdHealth(st, rest)
 	case "reinstall":
 		return cmdReinstall(st, rest)
+	case "understand", "describe":
+		return cmdUnderstand(st, rest)
+	case "words", "tags":
+		return cmdWords(st, rest)
+	case "index-desktop":
+		return cmdIndexDesktop(st, rest)
 	}
 	return fmt.Errorf("unknown command %q – run `kart help`", cmd)
 }

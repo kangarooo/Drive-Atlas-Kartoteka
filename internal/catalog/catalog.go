@@ -72,6 +72,7 @@ type Entry struct {
 	Camera    string `json:"c,omitempty"`  // camera model (EXIF)
 	Thumb     bool   `json:"th,omitempty"` // a thumbnail exists for this entry
 	PHash     string `json:"ph,omitempty"` // visual fingerprint of a photo (16 hex digits), for near-duplicates
+	Tags      string `json:"tg,omitempty"` // what the picture shows, space-separated English words ("sunset sea dog")
 }
 
 // Name returns the last path element.

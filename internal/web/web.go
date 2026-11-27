@@ -281,6 +281,9 @@ func (s *server) routes() http.Handler {
 		"GET /api/protect/reinstall":          s.handleReinstallCheck,
 		"POST /api/protect/reinstall/backup":  s.handleReinstallBackup,
 		"POST /api/protect/reinstall/restore": s.handleReinstallRestore,
+		"GET /api/understand":                 s.handleUnderstandInfo,
+		"POST /api/understand":                s.handleUnderstand,
+		"POST /api/desktop-index":             s.handleDesktopIndex,
 	}
 	for pattern, h := range api {
 		mux.Handle(pattern, s.guard(h))
@@ -648,6 +651,7 @@ type entryJSON struct {
 	MTime  int64  `json:"mtime"`
 	Taken  int64  `json:"taken,omitempty"`
 	Camera string `json:"camera,omitempty"`
+	Tags   string `json:"tags,omitempty"`
 	Kind   string `json:"kind"`
 	Files  int    `json:"files,omitempty"`
 	Thumb  bool   `json:"thumb"` // a preview can be shown (saved, or can be made now)
@@ -656,7 +660,7 @@ type entryJSON struct {
 
 func (s *server) entryJSON(d catalog.Drive, v *view, e catalog.Entry, online bool) entryJSON {
 	j := entryJSON{Name: e.Name(), Path: e.Path, Dir: e.IsDir, Size: e.Size, MTime: e.ModTime,
-		Taken: e.Taken, Camera: e.Camera, Kind: string(media.KindOf(e.Ext()))}
+		Taken: e.Taken, Camera: e.Camera, Tags: strings.TrimSpace(strings.ReplaceAll(e.Tags, "~ai", "")), Kind: string(media.KindOf(e.Ext()))}
 	if e.IsDir {
 		j.Kind = "folder"
 		if v != nil {

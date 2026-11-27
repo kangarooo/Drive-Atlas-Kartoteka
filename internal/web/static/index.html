@@ -583,7 +583,7 @@ async function renderPreview() {
   const add = (k, v) => { if (v) kv.append(el("dt", {}, k), el("dd", {}, v)); };
   if (e.dir) { add("Contents", `${int(e.files)} files`); add("Size", size(e.size)); }
   else { add("Size", size(e.size)); add("Kind", e.kind); }
-  add("Taken", datetime(e.taken)); add("Camera", e.camera); add("Modified", datetime(e.mtime));
+  add("Taken", datetime(e.taken)); add("Camera", e.camera); add("Shows", e.tags); add("Modified", datetime(e.mtime));
   add("Folder", parentOf(e.path) || "/");
   pv.append(kv);
   const online = d && d.online;
@@ -720,6 +720,8 @@ function renderOverview() {
       el("p", {}, S.volumes.length ? "Click a drive under “Connected, not added” on the left to add it." : "Plug in a drive – it appears on the left within a few seconds.")));
     return;
   }
+  main.append(el("div", { id: "words" }));
+  loadWords();
   const grid = el("div", { class: "overview" });
   for (const d of S.drives) {
     const used = d.capacity && d.free ? (d.capacity - d.free) / d.capacity : null;
@@ -1251,6 +1253,42 @@ async function runReRestore() {
   try {
     const r = await api("/api/protect/reinstall/restore", { dir: R.dir || "" });
     out.replaceChildren(el("div", { class: "note" }, `✔ ${r.restored} restored, ${r.present} already there, ${r.kept} left alone (a different file was there), ${r.failed} failed.`));
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+
+// ---------- photo words ----------
+async function loadWords() {
+  let info;
+  try { info = await api("/api/understand"); } catch (e) { return; }
+  const box = $("#words"); if (!box) return;
+  const chips = el("div", { class: "chips" }, (info.words || []).map(w => el("span", { class: "chip", title: w.count + " photos",
+    onclick: () => { $("#q").value = "tag:" + w.word; runSearch(); } }, w.word + " " + w.count)));
+  box.replaceChildren(el("div", { class: "group" },
+    el("div", { class: "h" }, el("span", {}, "Find photos by what they show"), el("span", { class: "hint" }, info.model ? "vision model: " + info.model : "colour and light only")),
+    el("div", { class: "hint" }, "Search words like sunset, night, sky, greenery – or in Latvian (saulriets, suns). " +
+      (info.model ? "With the local vision model, also dog, wedding, mountains… everything stays on this computer." : (info.modelError || ""))),
+    (info.words || []).length ? chips : el("div", { class: "hint" }, "No photo words yet."),
+    el("div", { class: "btns" },
+      el("button", { onclick: () => runUnderstand(false) }, "Tag photos by colour and light"),
+      info.model ? el("button", { class: "primary", onclick: () => runUnderstand(true) }, "Describe photos with " + info.model) : "",
+      el("button", { onclick: runDesktopIndex, title: info.indexDir || "" }, "Update the computer's own search")),
+    el("div", { id: "wordsOut" })));
+}
+async function runUnderstand(ai) {
+  const out = $("#wordsOut");
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")), el("span", { class: "hint" }, ai ? " The model looks at one photo at a time; this can take a while." : ""));
+  try {
+    const r = await api("/api/understand", { ai, limit: ai ? 500 : 0 });
+    out.replaceChildren(el("div", { class: "note" }, `${int(r.tagged)} photos tagged` + (r.described ? `, ${int(r.described)} described by ${r.model}` : "") +
+      (r.skipped ? ` · ${int(r.skipped)} skipped (no saved preview and the drive isn't connected)` : "") + (r.error ? " · " + r.error : "")));
+    loadWords();
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+async function runDesktopIndex() {
+  const out = $("#wordsOut");
+  try {
+    const r = await api("/api/desktop-index", {});
+    out.replaceChildren(el("div", { class: "note" }, `${int(r.pages)} pages for ${int(r.files)} files in ${r.dir}. Spotlight, Windows Search or your desktop's search will find files on unplugged drives there.`));
   } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
 }
 
