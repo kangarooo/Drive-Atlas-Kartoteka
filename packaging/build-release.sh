@@ -45,4 +45,37 @@ for arch in amd64 arm64; do
   rm -rf "$tmp"
 done
 
+# Debian / Ubuntu / Mint package: drive-atlas_<version>_<arch>.deb
+if command -v dpkg-deb >/dev/null 2>&1; then
+  V="${VERSION#v}"
+  case "$V" in [0-9]*) ;; *) V="0.0.0-$V" ;; esac
+  for arch in amd64 arm64; do
+    tmp=$(mktemp -d); root="$tmp/pkg"
+    mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/icons/hicolor/256x256/apps" "$root/usr/share/doc/drive-atlas"
+    GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$LD" -o "$root/usr/bin/drive-atlas" ./cmd/kart-gui
+    cp "dist/kart-linux-$arch" "$root/usr/bin/kart"
+    chmod 755 "$root/usr/bin/drive-atlas" "$root/usr/bin/kart"
+    install -m 644 packaging/drive-atlas.desktop "$root/usr/share/applications/drive-atlas.desktop"
+    install -m 644 packaging/drive-atlas.png "$root/usr/share/icons/hicolor/256x256/apps/drive-atlas.png"
+    install -m 644 LICENSE "$root/usr/share/doc/drive-atlas/copyright"
+    cat > "$root/DEBIAN/control" <<CTRL
+Package: drive-atlas
+Version: $V
+Section: utils
+Priority: optional
+Architecture: $arch
+Maintainer: Drive Atlas <https://github.com/kangarooo/Drive-Atlas-Kartoteka>
+Homepage: https://github.com/kangarooo/Drive-Atlas-Kartoteka
+Suggests: smartmontools, rclone
+Description: card index for all your drives (Kartoteka)
+ Catalogues every drive you plug in – files, folders and photo previews –
+ so you can browse and search them even when they are unplugged. Window app
+ (drive-atlas) and terminal version (kart).
+CTRL
+    chmod -R go-w "$root"
+    dpkg-deb --root-owner-group --build "$root" "dist/drive-atlas_${V}_${arch}.deb" >/dev/null
+    rm -rf "$tmp"
+  done
+fi
+
 cd dist && sha256sum * > SHA256SUMS && ls -la

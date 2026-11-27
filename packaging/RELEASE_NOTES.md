@@ -8,6 +8,7 @@
 | Mac with Intel chip | `DriveAtlas-macos-amd64.zip` | `kart-darwin-amd64` |
 | **Linux** (most PCs) | `DriveAtlas-linux-amd64.tar.gz` (includes both) | `kart-linux-amd64` |
 | Linux on ARM (Raspberry Pi etc.) | `DriveAtlas-linux-arm64.tar.gz` (includes both) | `kart-linux-arm64` |
+| **Debian, Ubuntu, Mint** | `drive-atlas_*_amd64.deb` (ARM: `_arm64.deb`) – `sudo apt install ./drive-atlas_*.deb` | included |
 
 The window app opens in your web browser, but it runs only on your own computer: nothing is uploaded.
 It closes by itself a minute after you close its browser tab.

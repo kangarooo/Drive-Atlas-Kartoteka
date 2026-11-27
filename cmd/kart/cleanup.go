@@ -610,6 +610,9 @@ func cmdApply(st *catalog.Store, args []string) error {
 		fmt.Printf("\nDry run: %d steps would be done, %d wait for a drive, %d would fail. Nothing changed.\n", res.Done, res.Waiting, res.Failed)
 		return nil
 	}
+	if res.Done > 0 {
+		fireHooks(st, "plan-applied", map[string]any{"plan": p.ID, "kind": p.Kind, "title": p.Title, "done": res.Done, "waiting": res.Waiting, "failed": res.Failed})
+	}
 	fmt.Printf("\n%d done, %d waiting for a drive, %d failed. Undo with: kart undo %s\n", res.Done, res.Waiting, res.Failed, p.ID)
 	if res.Waiting > 0 {
 		fmt.Println("Connect the missing drives and run kart apply " + p.ID + " again to finish.")

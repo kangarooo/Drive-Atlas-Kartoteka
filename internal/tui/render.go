@@ -43,7 +43,7 @@ func (a *app) render() {
 		sw = 34
 	}
 	pw := 0
-	if a.preview && w >= 90 && a.mode != "help" {
+	if a.preview && w >= 90 && a.mode != "help" && !a.dual {
 		pw = w * 34 / 100
 		if pw > 56 {
 			pw = 56
@@ -56,11 +56,20 @@ func (a *app) render() {
 
 	side := a.renderSide(sw, bodyH)
 	var mid []string
-	switch a.mode {
-	case "results":
+	switch {
+	case a.mode == "results":
 		mid = a.renderResults(fw, bodyH)
-	case "help":
+	case a.mode == "help":
 		mid = renderHelp(fw, bodyH)
+	case a.mode == "diff":
+		mid = a.renderDiff(fw, bodyH)
+	case a.dual:
+		lw := (fw - 1) / 2
+		left := a.renderPanel(a.cur, a.focus == 1, lw, bodyH)
+		right := a.renderPanel(a.right, a.focus == 2, fw-1-lw, bodyH)
+		for i := 0; i < bodyH; i++ {
+			mid = append(mid, lineAt(left, i, lw)+cGrey+"│"+cReset+lineAt(right, i, fw-1-lw))
+		}
 	default:
 		mid = a.renderFiles(fw, bodyH)
 	}
@@ -124,10 +133,19 @@ func hints(a *app) string {
 	case "results":
 		return "Enter go to · o open · / new search · Esc back"
 	}
-	if a.focus == 0 {
-		return "Enter browse/add · r rescan · L label · W location · / search · ? help · q quit"
+	if a.mode == "diff" {
+		return "↑ ↓ scroll · Esc back"
 	}
-	return "Enter open · ← back · o open · O show in folder · r rescan · / search · p preview · ? help"
+	if a.focus == 0 {
+		if a.dual {
+			return "Enter open the drive in the " + map[bool]string{true: "right", false: "left"}[a.sideTarget == 2] + " panel · Tab panels · | one panel · q quit"
+		}
+		return "Enter browse/add · r rescan · L label · W location · / search · | two panels · ? help · q quit"
+	}
+	if a.dual {
+		return "c copy → other panel · m move · = compare · u undo · Tab switch · | one panel · ? help"
+	}
+	return "Enter open · ← back · o open · O show in folder · r rescan · / search · p preview · | two panels · ? help"
 }
 
 // ---------- sidebar ----------
@@ -183,8 +201,9 @@ func (a *app) renderSide(w, h int) []string {
 
 // ---------- file panel ----------
 
-func (a *app) renderFiles(w, h int) []string {
-	v := a.cur
+func (a *app) renderFiles(w, h int) []string { return a.renderPanel(a.cur, a.focus == 1, w, h) }
+
+func (a *app) renderPanel(v *driveView, active bool, w, h int) []string {
 	if v == nil {
 		return []string{
 			cell("", w, ""),
@@ -254,7 +273,7 @@ func (a *app) renderFiles(w, h int) []string {
 			style = cCyan
 		}
 		if i == v.cursor {
-			if a.focus == 1 {
+			if active {
 				style = cRev
 			} else {
 				style = cSelDim
@@ -349,6 +368,9 @@ func renderHelp(w, h int) []string {
 		"  r             rescan drive            R  refresh drive list",
 		"  L             rename drive label      W  set drive location",
 		"  p             toggle preview panel",
+		"  |             two panels side by side (Tab moves between them):",
+		"                c copy to the other panel's folder · m move (same drive)",
+		"                = compare the two selected files · u undo the last copy/move",
 		"  q / Ctrl+C    quit",
 		"",
 		" SEARCH",

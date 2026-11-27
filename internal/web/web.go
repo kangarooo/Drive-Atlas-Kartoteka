@@ -32,6 +32,7 @@ import (
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/dupes"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/media"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/opener"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/plugins"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/query"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/scan"
 )
@@ -122,7 +123,7 @@ func Run(store *catalog.Store, opt Options) error {
 		}
 		logf("Drive Atlas is already running.\n")
 		if opt.OpenBrowser {
-			if err := opener.OpenURL(url); err != nil {
+			if err := opener.OpenAppWindow(url); err != nil {
 				logf("Could not open a browser (%v).\nOpen this address in your browser:\n\n    %s\n\n", err, url)
 				notify("Drive Atlas is running", "Open "+url+" in your browser")
 				return nil
@@ -160,7 +161,7 @@ func Run(store *catalog.Store, opt Options) error {
 		go func() {
 			time.Sleep(150 * time.Millisecond)
 			s.logf("Opening it in your browser…\n")
-			if err := opener.OpenURL(url); err != nil {
+			if err := opener.OpenAppWindow(url); err != nil {
 				s.logf("Could not open a browser automatically (%v).\nCopy the address above into your browser.\n", err)
 				notify("Drive Atlas is running", "Open "+url+" in your browser")
 			}
@@ -288,6 +289,7 @@ func (s *server) routes() http.Handler {
 		"POST /api/rate":                      s.handleRate,
 		"POST /api/cull/undo":                 s.handleCullUndo,
 		"GET /api/lightroom":                  s.handleLightroom,
+		"GET /api/labels":                     s.handleLabels,
 	}
 	for pattern, h := range api {
 		mux.Handle(pattern, s.guard(h))
@@ -396,6 +398,9 @@ func (s *server) refresh(force bool) {
 		}
 		s.enqueueLocked(id) // plugged in again: bring its catalog up to date
 		go s.syncPending()  // and write ratings made while it was away
+		if d, ok := s.store.Drive(id); ok {
+			go plugins.Fire(s.store.Home, s.opt.Version, "drive-connected", map[string]any{"drive": d.ID, "label": d.Label, "mount": online[id].MountPoint})
+		}
 	}
 	s.prevOnline = now
 	s.mu.Unlock()
@@ -574,6 +579,7 @@ type driveJSON struct {
 	LastScan   time.Time `json:"lastScan"`
 	HasMarker  bool      `json:"hasMarker"`
 	ScanRoot   string    `json:"scanRoot"`
+	Folder     string    `json:"folder,omitempty"` // a folder on this computer, not a drive
 	HasCover   bool      `json:"hasCover"`
 	ThumbMode  string    `json:"thumbMode"`
 	AutoSync   bool      `json:"autoSync"`
@@ -625,7 +631,7 @@ func (s *server) handleDrives(w http.ResponseWriter, r *http.Request) {
 			ID: d.ID, Label: d.Label, Location: d.Location, Notes: d.Notes, Role: d.Role, Online: on,
 			Mount: v.MountPoint, FileCount: d.FileCount, TotalBytes: d.TotalBytes, Capacity: d.Capacity,
 			Free: v.Free, FSType: d.FSType, LastSeen: d.LastSeen, LastScan: d.LastScan, HasMarker: d.HasMarker,
-			ScanRoot: d.ScanRoot, HasCover: catalog.HasThumb(s.store.FolderCoverPath(d.ID, "")),
+			ScanRoot: d.ScanRoot, Folder: d.Folder, HasCover: catalog.HasThumb(s.store.FolderCoverPath(d.ID, "")),
 			ThumbMode: d.ThumbMode, AutoSync: !d.NoAutoSync, Favorites: favCount[d.ID],
 		})
 		if !on {
@@ -1018,6 +1024,10 @@ func (s *server) startScan(d catalog.Drive, vol drives.Volume, thumbs scan.Thumb
 			}
 		}
 		s.mu.Unlock()
+		if err == nil {
+			plugins.Fire(s.store.Home, s.opt.Version, "scan-done", map[string]any{"drive": d.ID, "label": d.Label,
+				"files": res.Files, "folders": res.Dirs, "bytes": res.Bytes})
+		}
 		s.startQueued()
 	}()
 	return nil

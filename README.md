@@ -31,13 +31,13 @@ Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-**Contents:** [What it does](#what-it-does-v090) ·
+**Contents:** [What it does](#what-it-does-v100) ·
 [Install](#install) · [Quick start](#quick-start) ·
 [Search and filters](#search-and-filters) · [Commands](#commands) ·
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v0.9.0)
+## What it does (v1.0.0)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -88,6 +88,7 @@ Download from [Releases](https://github.com/kangarooo/Drive-Atlas-Kartoteka/rele
 | Mac with Intel chip | `DriveAtlas-macos-amd64.zip` | `kart-darwin-amd64` |
 | Linux | `DriveAtlas-linux-amd64.tar.gz` (both included) | `kart-linux-amd64` |
 | Linux on ARM | `DriveAtlas-linux-arm64.tar.gz` (both included) | `kart-linux-arm64` |
+| Debian, Ubuntu, Mint | `drive-atlas_<version>_amd64.deb` / `_arm64.deb` (both included) | |
 
 - **Windows:** double-click `DriveAtlas-windows-amd64.exe`. SmartScreen may warn
   because the app isn't code-signed yet: *More info → Run anyway*. Use Windows
@@ -343,6 +344,18 @@ search. The preview panel shows what a photo shows.
 | **Lightroom catalogs** | `kart lightroom` reads every `.lrcat` on the connected drives (a small built-in SQLite reader, including the recent changes in the `-wal` file; the catalog is only read) and remembers which folders it manages – also for catalogs made on a Mac, whose `/Volumes/<drive>` paths are matched to your drives. A plan that would move those folders outside Lightroom stops with an explanation; `kart apply --force` (or *Apply anyway*) does it regardless |
 | **Folder stores** | `kart folder-store write <drive>:<folder> [-r]` puts a hidden `.kartoteka.json` in each folder with the ratings, labels and photo words of its files. It travels with the folder – moved, renamed, copied to another drive – and scans read it. Files changed or deleted by another program since are reported |
 
+## 1.0
+
+| Feature | How |
+|---|---|
+| **App window** | The window app opens in a window of its own – no tabs, no address bar – using Chrome, Edge, Brave or Chromium in app mode with a separate profile; without those, in your default browser. `KART_BROWSER=default` always uses the normal browser |
+| **Installers** | Linux: `drive-atlas_<version>_amd64.deb` / `_arm64.deb` (`sudo apt install ./drive-atlas_*.deb`) adds both programs and the menu entry; the `.tar.gz` with `install.sh` still works without root |
+| **Signing** | `packaging/sign.sh` signs the Windows programs (Authenticode, osslsigncode) and the Mac app (Developer ID, hardened runtime, notarization with rcodesign) during the release – as soon as the certificates are added as repository secrets (`WINDOWS_CERT_PFX`, `WINDOWS_CERT_PASSWORD`, `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `MACOS_NOTARY_KEY_JSON`). Until then the downloads are unsigned, as before |
+| **Two panels (terminal UI)** | Press `\|`: two file panels side by side, each on any drive and folder; `Tab` moves between drives, left and right. `c` copies the selected file into the other panel's folder (checked, also between drives), `m` moves it (same drive), `=` compares the two selected files, `u` undoes the last copy or move |
+| **Plugins** | Any program named `kart-<name>` in `<catalog>/plugins` or on `PATH` becomes `kart <name>` (it gets `KART_HOME`). `kart plugins` lists them |
+| **Hooks** | Programs in `<catalog>/hooks/<event>/` run after `drive-connected`, `scan-done`, `offload-done` and `plan-applied`, with the details as JSON on stdin (e.g. send a phone notification when a card offload is safe). Failures go to `hooks.log` and never stop Drive Atlas |
+| **QR drive labels** | `kart qr-label [drive…]` (or **Label** on a drive card in the window app) makes a printable page of 60 × 34 mm labels: QR code, label, ID, size and where the drive is kept. Any phone camera reading the code shows the drive and its place |
+
 ## Commands
 
 | Command | What it does |
@@ -446,15 +459,15 @@ Every idea collected for this project so far, and where it stands.
 | ~~Offline Files: recognise what's in photos~~ **done in 0.8** (colour tags built in; objects with a local Ollama model) | On-device photo understanding ("dog", "sunset", also in Latvian), searchable while unplugged |
 | ~~Offline Files: system search integration~~ **done in 0.8** (HTML index pages the system search reads) | Find unplugged-drive files from Spotlight, Windows Search, KDE/GNOME search |
 | ~~LightCraft: per-folder stores~~ **done in 0.9** (XMP sidecars + .kartoteka.json folder stores) | XMP sidecars or a hidden per-folder store, relative paths so moved folders keep their metadata, conflict detection |
-| superfile: side-by-side panels | Two file panels with copy, move and compare in the terminal UI |
+| ~~superfile: side-by-side panels~~ **done in 1.0** | Two file panels with copy, move and compare in the terminal UI |
 
 ### Other suggestions on the roadmap
 
-~~Memory-card offload to two drives with checksums · backup status ("this shoot
-exists on only one drive") · drive health warnings (SMART, "not plugged in for
-9 months")~~ (done in 0.7) · fast culling mode with ratings written to XMP · Lightroom catalog
-awareness · QR labels to stick on drives · plugins · a native desktop window
-and signed installers.
+All done: memory-card offload to two drives with checksums, backup status,
+drive health warnings (0.7) · fast culling with ratings written to XMP,
+Lightroom catalog awareness (0.9) · QR labels, plugins, an app window and
+installers (1.0). Code signing switches on as soon as certificates are added
+(see *Signing* below).
 
 ## Roadmap
 
@@ -466,7 +479,7 @@ and signed installers.
 | **0.7** – Protect | Memory-card offload, backup status, drive health, "before reinstall" backup with restore wizard |
 | **0.8** – Understand | On-device photo content search; Spotlight / Windows Search / KDE / GNOME integration |
 | **0.9** – Work with other apps | LightCraft-style folder stores and XMP sidecars, Lightroom catalog awareness, culling mode |
-| **1.0** | Native desktop window and signed installers, side-by-side panels in the terminal UI, plugins, QR drive labels |
+| **1.0** ✔ | App window, `.deb` package, signing ready for certificates, side-by-side panels in the terminal UI, plugins and hooks, QR drive labels |
 
 ## Where the catalog lives
 

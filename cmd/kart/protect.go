@@ -89,6 +89,8 @@ func cmdOffload(st *catalog.Store, args []string) error {
 			}
 		}
 	}
+	fireHooks(st, "offload-done", map[string]any{"source": rep.Source, "copied": rep.Copied, "present": rep.Present, "failed": rep.Failed,
+		"safe": rep.SafeEverywhere() && len(ts) >= 2})
 	fmt.Printf("✔ %d copied (%s), %d already safe, %d failed · checked with SHA-256 on every drive\n",
 		rep.Copied, format.Size(rep.Bytes), rep.Present, rep.Failed)
 	if rep.SafeEverywhere() && len(ts) >= 2 {

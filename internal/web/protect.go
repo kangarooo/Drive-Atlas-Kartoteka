@@ -8,6 +8,7 @@ import (
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/plugins"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/protect"
 )
 
@@ -123,6 +124,8 @@ func (s *server) handleOffload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	safe := rep.SafeEverywhere() && len(ts) >= 2
+	plugins.Fire(s.store.Home, s.opt.Version, "offload-done", map[string]any{"source": rep.Source, "copied": rep.Copied,
+		"present": rep.Present, "failed": rep.Failed, "safe": safe})
 	rep.Files = nil // the list can be long; the problems are above
 	writeJSON(w, map[string]any{"report": rep, "safe": safe, "problems": problems})
 }

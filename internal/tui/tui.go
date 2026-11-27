@@ -102,6 +102,15 @@ type app struct {
 	statusAt time.Time
 	preview  bool
 
+	// Two panels side by side.
+	dual       bool
+	right      *driveView
+	sideTarget int // panel the sidebar opens drives into (1 left, 2 right)
+	lastPlan   string
+	diffTitle  string
+	diffLines  []string
+	diffOff    int
+
 	thumbs   map[string]image.Image
 	copies   map[string][]loc
 	scanning string
@@ -428,6 +437,9 @@ func (a *app) key(k string) {
 	case "help":
 		a.mode = "browse"
 		return
+	case "diff":
+		a.keyDiff(k)
+		return
 	case "results":
 		a.keyResults(k)
 		return
@@ -440,21 +452,22 @@ func (a *app) key(k string) {
 	case "/":
 		a.startInput("Search: ", a.resQuery, a.runSearch)
 	case term.KeyTab, term.KeyBackTab:
-		if a.focus == 0 && a.cur != nil {
-			a.focus = 1
-		} else {
-			a.focus = 0
-		}
+		a.nextFocus(k == term.KeyBackTab)
+	case "|":
+		a.toggleDual()
 	case "p":
 		a.preview = !a.preview
 	case "R":
 		a.refreshDrives(true)
 		a.setStatus("Drive list refreshed")
 	default:
-		if a.focus == 0 {
+		switch a.focus {
+		case 0:
 			a.keySide(k)
-		} else {
-			a.keyFiles(k)
+		case 2:
+			a.keyPanel(a.right, k)
+		default:
+			a.keyPanel(a.cur, k)
 		}
 	}
 }
@@ -478,7 +491,10 @@ func (a *app) keySide(k string) {
 		if it == nil {
 			return
 		}
-		if it.drive != nil {
+		if it.drive != nil && a.dual && a.sideTarget == 2 {
+			a.right = a.newView(*it.drive)
+			a.focus = 2
+		} else if it.drive != nil {
 			a.cur = a.view(*it.drive)
 			a.focus = 1
 			if it.drive.LastScan.IsZero() {
@@ -525,10 +541,15 @@ func (a *app) pageSize() int {
 	return n
 }
 
-func (a *app) keyFiles(k string) {
-	v := a.cur
+func (a *app) keyFiles(k string) { a.keyPanel(a.cur, k) }
+
+func (a *app) keyPanel(v *driveView, k string) {
 	if v == nil {
+		a.sideTarget = a.focus
 		a.focus = 0
+		return
+	}
+	if a.dual && a.dualKey(v, k) {
 		return
 	}
 	n := len(v.rows())
@@ -557,6 +578,7 @@ func (a *app) keyFiles(k string) {
 		a.open(v.drive, e.Path)
 	case term.KeyLeft, "h", term.KeyBackspace:
 		if !v.up() {
+			a.sideTarget = a.focus
 			a.focus = 0
 		}
 	case "o":

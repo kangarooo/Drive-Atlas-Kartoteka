@@ -61,6 +61,14 @@ jobs:
           go-version-file: go.mod
       - name: Build terminal and window apps for all platforms
         run: packaging/build-release.sh "$TAG"
+      - name: Sign (only when certificates are set up as secrets)
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_NOTARY_KEY_JSON: ${{ secrets.MACOS_NOTARY_KEY_JSON }}
+        run: packaging/sign.sh
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

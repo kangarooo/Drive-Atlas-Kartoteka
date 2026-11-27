@@ -21,6 +21,7 @@ import (
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/dupes"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/format"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/opener"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/plugins"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/query"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/scan"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/term"
@@ -51,6 +52,8 @@ Usage:
   kart watch [--sync]          print drives as they are connected / disconnected
                                (--sync: update their catalog automatically)
   kart forget <drive>          remove a drive from the catalog (drive is untouched)
+  kart qr-label [drive…]       printable labels with a QR code to stick on drives
+  kart plugins                 installed plugins (kart-<name> programs) and event hooks
 
 Clean up (suggestions first; changes only through plans you apply, with undo):
   kart versions [--plan N] [--collect]  documents in several versions
@@ -248,8 +251,22 @@ func run(args []string) error {
 		return cmdLightroom(st, rest)
 	case "folder-store":
 		return cmdFolderStore(st, rest)
+	case "qr-label", "labels":
+		return cmdQRLabel(st, rest)
+	case "plugins", "hooks":
+		return cmdPlugins(st, rest)
 	}
-	return fmt.Errorf("unknown command %q – run `kart help`", cmd)
+	if p, ok := plugins.Find(st.Home, cmd); ok {
+		code, err := plugins.Run(p, st.Home, Version, rest)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			os.Exit(code)
+		}
+		return nil
+	}
+	return fmt.Errorf("unknown command %q – run `kart help` (or `kart plugins` for installed plugins)", cmd)
 }
 
 // parseFlags lets flags appear before or after positional arguments.
@@ -532,6 +549,7 @@ func doScan(st *catalog.Store, d catalog.Drive, vol drives.Volume, sub string, o
 	}
 	fmt.Printf("✔ %s: %s files, %s folders, %s, %d previews in %s\n", d.Label, format.Int(res.Files),
 		format.Int(res.Dirs), format.Size(res.Bytes), res.Thumbs, res.Duration.Round(10*time.Millisecond))
+	fireHooks(st, "scan-done", map[string]any{"drive": d.ID, "label": d.Label, "files": res.Files, "folders": res.Dirs, "bytes": res.Bytes})
 	if len(res.Changed) > 0 {
 		fmt.Printf("  %d files changed since their folder store was written (another program?), e.g.:\n", len(res.Changed))
 		for i, c := range res.Changed {

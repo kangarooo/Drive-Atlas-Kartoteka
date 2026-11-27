@@ -11,6 +11,7 @@ import (
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/lrcat"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/media"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/qr"
 )
 
 // handlePreview serves a large preview for culling: made from the file when
@@ -132,4 +133,30 @@ func (s *server) handleLightroom(w http.ResponseWriter, r *http.Request) {
 		out = append(out, kj{k.Label, k.Path, k.Error, len(k.Folders), len(k.Unmapped)})
 	}
 	writeJSON(w, map[string]any{"catalogs": out})
+}
+
+// handleLabels returns a printable page of drive labels with QR codes.
+func (s *server) handleLabels(w http.ResponseWriter, r *http.Request) {
+	var ds []catalog.Drive
+	if id := r.URL.Query().Get("d"); id != "" {
+		d, ok := s.store.Drive(id)
+		if !ok {
+			fail(w, 404, "unknown drive")
+			return
+		}
+		ds = append(ds, d)
+	} else {
+		for _, d := range s.store.Drives() {
+			if d.Folder == "" {
+				ds = append(ds, d)
+			}
+		}
+	}
+	page, err := qr.LabelsHTML(ds)
+	if err != nil {
+		fail(w, 422, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write([]byte(page))
 }

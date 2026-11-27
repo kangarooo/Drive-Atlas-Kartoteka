@@ -9,6 +9,7 @@ import (
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/lrcat"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/organize"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/plugins"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/similar"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/tidy"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/versions"
@@ -310,6 +311,10 @@ func (s *server) planAction(w http.ResponseWriter, r *http.Request, act string) 
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
+	}
+	if act == "apply" && !req.Dry && res.Done > 0 {
+		plugins.Fire(s.store.Home, s.opt.Version, "plan-applied", map[string]any{"plan": p.ID, "kind": p.Kind, "title": p.Title,
+			"done": res.Done, "waiting": res.Waiting, "failed": res.Failed})
 	}
 	writeJSON(w, map[string]any{"result": res, "plan": s.planJSON(p)})
 }
