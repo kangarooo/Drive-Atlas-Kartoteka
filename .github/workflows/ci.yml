@@ -5,6 +5,42 @@ on:
     branches: [main]
     tags: ["v*", "[0-9]*"]
   pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. 0.2.0 (an existing tag is rebuilt; a new one is created from main)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install rclone and compressors (Linux) for the real-world tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y rclone zstd bzip2 >/dev/null
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Smoke test
+        shell: bash
+        run: |
+          go build -o kart${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/kart
+          go build -o kart-gui${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/kart-gui
+          ./kart version
+          ./kart drives
+
   disk-images:
     # Opens real disk images with each system's own tools.
     strategy:
@@ -73,42 +109,6 @@ on:
           $env:KART_IMAGE_USER = 'Janis'
           .\imgtest.exe -test.run TestRealImage -test.v
           if ($LASTEXITCODE -ne 0) { exit 1 }
-
-  release:
-    types: [published]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag, e.g. 0.2.0 (an existing tag is rebuilt; a new one is created from main)"
-        required: true
-
-permissions:
-  contents: read
-
-jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Install rclone and compressors (Linux) for the real-world tests
-        if: runner.os == 'Linux'
-        run: sudo apt-get install -y rclone zstd bzip2 >/dev/null
-      - run: go vet ./...
-      - run: go test ./...
-      - name: Smoke test
-        shell: bash
-        run: |
-          go build -o kart${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/kart
-          go build -o kart-gui${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/kart-gui
-          ./kart version
-          ./kart drives
 
   release:
     # Runs for a pushed version tag, a release published on github.com,
