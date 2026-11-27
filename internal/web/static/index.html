@@ -38,10 +38,12 @@ header { grid-area: top; display: flex; align-items: center; gap: 16px; padding:
   border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; white-space: nowrap; min-width: 238px; }
 .brand small { color: var(--muted); font-weight: 450; }
-.searchbox { flex: 1; position: relative; max-width: 720px; }
+.searchbox { flex: 1; position: relative; max-width: 720px; min-width: 200px; }
 .searchbox input { width: 100%; padding-left: 34px; height: 36px; }
 .searchbox svg { position: absolute; left: 10px; top: 10px; color: var(--faint); }
-.tabs { display: flex; gap: 4px; }
+.tabs { display: flex; gap: 4px; flex-shrink: 0; }
+@media (max-width: 1320px) { .tabs { gap: 2px; } .tabs button { padding: 6px 8px; font-size: 13px; } header { gap: 10px; } }
+@media (max-width: 1120px) { .brand small { display: none; } }
 .tabs button.active { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
 
 aside { grid-area: side; background: var(--panel); border-right: 1px solid var(--line); overflow: auto; padding: 12px 10px; }
@@ -179,6 +181,7 @@ dialog h3 { margin: 0 0 4px; }
 .group .h { cursor: default; }
 .tag { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--hover); color: var(--muted); white-space: nowrap; }
 .tag.ok { background: var(--accent-soft); color: var(--accent); }
+.tag.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 .tag.warn { color: var(--warn); max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 .strip { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 .strip figure { margin: 0; width: 180px; cursor: pointer; }
@@ -214,6 +217,7 @@ dialog.wide { width: min(1000px, 96vw); }
     <button id="tabDupes">Duplicates</button>
     <button id="tabClean">Clean up</button>
     <button id="tabPub">Publish</button>
+    <button id="tabProt">Protect</button>
     <button id="tabHelp" class="ghost" title="Search help">?</button>
   </div>
 </header>
@@ -452,6 +456,7 @@ function renderMain() {
   if (S.mode === "dupes") return renderDupes();
   if (S.mode === "clean") return renderClean();
   if (S.mode === "publish") return renderPublish();
+  if (S.mode === "protect") return renderProtect();
   if (S.mode === "drives") return renderOverview();
   if (S.mode === "favs") return renderFavs();
   if (S.mode === "help") return renderHelp();
@@ -1154,6 +1159,101 @@ async function runRclone() {
   catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
 }
 
+// ---------- protect ----------
+S.prot = { form: { pattern: "{date:YYYY}/{date:YYYY-MM-DD}", t1: { folder: "Imports" }, t2: { folder: "Imports" } } };
+async function renderProtect() {
+  const main = $("#main"), P = S.prot, F = P.form;
+  main.append(el("div", { class: "bar clean" }, el("div", { class: "crumbs" }, el("b", {}, "Protect"))),
+    el("div", { class: "note" }, "Keep photos safe: copy memory cards to two drives at once (checked with SHA-256), see which shoots exist on only one drive, spot drives that are full, failing or forgotten, and back up what is only on this computer before a reinstall."));
+  if (!P.health) { try { P.health = await api("/api/protect/health"); P.status = await api("/api/protect/status"); } catch (e) { toast(e.message); return; } }
+  const online = S.drives.filter(d => d.online);
+  const dsel = (obj, label) => { const x = el("select", { onchange: e => { obj.drive = e.target.value; } }, [el("option", { value: "" }, label)].concat(online.map(d => el("option", { value: d.id }, d.label)))); x.value = obj.drive || ""; return x; };
+  const inp = (obj, key, attrs) => el("input", Object.assign({ type: "text", value: obj[key] || "", oninput: e => { obj[key] = e.target.value; } }, attrs || {}));
+  // 1. offload
+  const cards = P.health.cards || [];
+  if (!F.source && cards.length) F.source = cards[0].path;
+  main.append(el("div", { class: "group form orgform" },
+    el("div", { class: "h" }, el("span", {}, "Copy a memory card to two drives")),
+    cards.length ? el("div", { class: "chips" }, cards.map(c => el("span", { class: "chip" + (F.source === c.path ? " on" : ""), onclick: () => { F.source = c.path; $("#main").replaceChildren(); renderProtect(); } }, "📷 " + c.label))) :
+      el("div", { class: "hint" }, "No camera card found (a drive with a DCIM folder). You can also type any folder."),
+    el("label", {}, "Card or folder"), inp(F, "source", { placeholder: "e.g. /media/you/EOS_DIGITAL" }),
+    el("div", { class: "grid2" },
+      el("div", {}, el("label", {}, "First drive and folder"), el("div", { class: "row0" }, dsel(F.t1, "choose…"), inp(F.t1, "folder"))),
+      el("div", {}, el("label", {}, "Second drive and folder"), el("div", { class: "row0" }, dsel(F.t2, "choose…"), inp(F.t2, "folder")))),
+    el("label", {}, "Sub-folders by date (empty keeps the card's folders)"), inp(F, "pattern"),
+    el("div", { class: "btns" }, el("button", { class: "primary", onclick: runOffload }, "Copy and check")), el("div", { id: "offOut" })));
+  // 2. backup status
+  const st = P.status.shoots;
+  const box = el("div", { class: "group" }, el("div", { class: "h" }, el("span", {}, "Shoots on only one drive"),
+    el("span", { class: "hint" }, st.length ? `${st.filter(x => x.onlyOn === "only here").length} only here · ${st.filter(x => x.onlyOn === "partly").length} partly` : "all backed up")));
+  if (!st.length) box.append(el("div", { class: "hint" }, "Every folder of photos and videos is on at least two drives."));
+  for (const x of st.slice(0, 100)) box.append(el("div", { class: "m", onclick: () => openDir(x.drive, x.folder) },
+    el("span", { class: "tag " + (x.onlyOn === "only here" ? "bad" : "warn") }, x.onlyOn), el("b", {}, x.label), el("span", {}, x.folder || "/"),
+    el("span", { class: "hint" }, `${x.files} files · ${size(x.bytes)}` + (x.onlyOn === "partly" ? ` · ${x.single} only here` : ""))));
+  main.append(box);
+  // 3. health
+  const hb = el("div", { class: "group" }, el("div", { class: "h" }, el("span", {}, "Drive health"), el("span", { class: "hint" }, P.health.smart ? "with SMART" : "install smartmontools for SMART reports")));
+  if (!P.health.warnings.length) hb.append(el("div", { class: "hint" }, "No problems found."));
+  for (const w of P.health.warnings) hb.append(el("div", { class: "m" }, el("span", { class: "tag " + (w.level === "bad" ? "bad" : w.level === "warn" ? "warn" : "") }, w.level === "bad" ? "act now" : w.level === "warn" ? "check" : "note"),
+    el("b", {}, w.label), el("span", {}, w.text)));
+  main.append(hb);
+  // 4. reinstall
+  const R = P.re || {};
+  const rb = el("div", { class: "group form orgform" }, el("div", { class: "h" }, el("span", {}, "Before reinstalling this computer")),
+    el("div", { class: "hint" }, "Finds the files in your home folder that no other drive has, and copies them – with a list of your programs and a checklist – to a drive. Caches and other rebuildable folders are left out."),
+    el("div", { class: "btns" }, el("button", { onclick: runReCheck }, "What is only on this computer?")), el("div", { id: "reOut" }),
+    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Back up to drive and folder"), el("div", { class: "row0" }, dsel(R.to = R.to || { folder: "Reinstall backup" }, "choose…"), inp(R.to, "folder")))),
+    el("div", { class: "btns" }, el("button", { class: "primary", onclick: runReBackup }, "Back up")),
+    el("label", {}, "Restore from a backup folder (after reinstalling)"), inp(R, "dir", { placeholder: "the folder with manifest.json" }),
+    el("div", { class: "btns" }, el("button", { onclick: runReRestore }, "Restore into my home folder")), el("div", { id: "reOut2" }));
+  P.re = R;
+  main.append(rb);
+}
+async function runOffload() {
+  const F = S.prot.form, out = $("#offOut");
+  const targets = [F.t1, F.t2].filter(t => t.drive).map(t => ({ drive: t.drive, folder: t.folder || "" }));
+  if (targets.length < 2 && !confirm("Only one drive chosen. If it fails, these photos are gone. Copy anyway?")) return;
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try {
+    const r = await api("/api/protect/offload", { source: F.source || "", pattern: F.pattern || "", targets });
+    const rep = r.report;
+    out.replaceChildren(el("div", { class: r.safe ? "note" : "note warn" }, `${rep.copied} copied (${size(rep.bytes)}), ${rep.present} already safe, ${rep.failed} failed. ` +
+      (r.safe ? "Every file is on both drives and checked: the card can be formatted (in the camera)." : rep.failed ? "Don't format the card yet." : "")),
+      (r.problems || []).length ? el("pre", { class: "diff" }, r.problems.map(p => el("div", { class: "del" }, p))) : "");
+    S.prot.status = null; S.prot.health = null; await loadDrives();
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+async function runReCheck() {
+  const out = $("#reOut");
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try {
+    const u = await api("/api/protect/reinstall");
+    out.replaceChildren(el("div", { class: "note" }, `${int(u.files)} files (${size(u.bytes)}) are only on this computer · ${size(u.skipped)} of caches left out · home folder catalog from ${ago(u.scanned)}`),
+      el("table", { class: "list" }, el("tbody", {}, (u.groups || []).slice(0, 15).map(g => el("tr", {}, el("td", {}, g.folder), el("td", { class: "num" }, int(g.files) + " files"), el("td", { class: "num" }, size(g.bytes)))))),
+      el("div", { class: "hint" }, "Also check: " + (u.places || []).filter(p => p.found).map(p => p.name).join(" · ") + ((u.keyFiles || []).length ? " · key files: " + u.keyFiles.join(", ") : "")));
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+async function runReBackup() {
+  const R = S.prot.re, out = $("#reOut");
+  if (!R.to.drive) return toast("Choose a drive for the backup");
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try {
+    const r = await api("/api/protect/reinstall/backup", { drive: R.to.drive, folder: R.to.folder || "" });
+    R.dir = r.folder;
+    out.replaceChildren(el("div", { class: r.failed ? "note warn" : "note" }, `✔ ${r.copied} files copied (${size(r.bytes)}), ${r.present} already there, ${r.failed} failed → ${r.folder}. Read CHECKLIST.txt there before you reinstall.`),
+      (r.errors || []).length ? el("pre", { class: "diff" }, r.errors.slice(0, 50).map(x => el("div", { class: "del" }, x))) : "");
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+async function runReRestore() {
+  const R = S.prot.re, out = $("#reOut2");
+  if (!confirm("Copy the backup into your home folder? Files that are already there are left alone.")) return;
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try {
+    const r = await api("/api/protect/reinstall/restore", { dir: R.dir || "" });
+    out.replaceChildren(el("div", { class: "note" }, `✔ ${r.restored} restored, ${r.present} already there, ${r.kept} left alone (a different file was there), ${r.failed} failed.`));
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+
 // ---------- tabs ----------
 function setTab() {
   $("#tabDrives").classList.toggle("active", S.mode === "drives");
@@ -1162,6 +1262,7 @@ function setTab() {
   $("#tabDupes").classList.toggle("active", S.mode === "dupes");
   $("#tabClean").classList.toggle("active", S.mode === "clean");
   $("#tabPub").classList.toggle("active", S.mode === "publish");
+  $("#tabProt").classList.toggle("active", S.mode === "protect");
   $("#tabHelp").classList.toggle("active", S.mode === "help");
 }
 $("#tabBrowse").onclick = () => { S.mode = "browse"; setTab(); renderSide(); renderMain(); };
@@ -1170,6 +1271,7 @@ $("#tabFavs").onclick = () => { S.mode = "favs"; setTab(); renderSide(); renderM
 $("#tabDupes").onclick = () => { S.mode = "dupes"; setTab(); renderSide(); renderMain(); };
 $("#tabClean").onclick = () => { S.mode = "clean"; setTab(); renderSide(); renderMain(); };
 $("#tabPub").onclick = () => { S.mode = "publish"; setTab(); renderSide(); renderMain(); };
+$("#tabProt").onclick = () => { S.mode = "protect"; S.prot.health = null; setTab(); renderSide(); renderMain(); };
 $("#tabHelp").onclick = () => { S.mode = "help"; setTab(); renderMain(); };
 
 document.addEventListener("keydown", ev => {

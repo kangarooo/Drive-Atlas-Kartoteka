@@ -1,0 +1,202 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/protect"
+)
+
+func (s *server) handleProtectStatus(w http.ResponseWriter, r *http.Request) {
+	ss, err := protect.BackupStatus(s.store, protect.StatusOptions{DriveID: r.URL.Query().Get("d"), All: r.URL.Query().Get("all") == "1"})
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	if ss == nil {
+		ss = []protect.Shoot{}
+	}
+	writeJSON(w, map[string]any{"shoots": ss})
+}
+
+func (s *server) handleProtectHealth(w http.ResponseWriter, r *http.Request) {
+	s.refresh(true)
+	s.mu.Lock()
+	devs := map[string]string{}
+	for id, v := range s.online {
+		devs[id] = v.Device
+	}
+	s.mu.Unlock()
+	ws := protect.Health(s.store, protect.HealthOptions{Online: devs})
+	if ws == nil {
+		ws = []protect.Warning{}
+	}
+	writeJSON(w, map[string]any{"warnings": ws, "smart": protect.SmartAvailable(), "cards": s.cards()})
+}
+
+// cards lists connected volumes that look like camera cards (they have a
+// DCIM folder), offered as offload sources.
+func (s *server) cards() []map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []map[string]string{}
+	seen := map[string]bool{}
+	add := func(mount, label string) {
+		if seen[mount] {
+			return
+		}
+		if st, err := os.Stat(filepath.Join(mount, "DCIM")); err == nil && st.IsDir() {
+			seen[mount] = true
+			out = append(out, map[string]string{"path": mount, "label": label})
+		}
+	}
+	for _, v := range s.unknown {
+		add(v.MountPoint, v.Display())
+	}
+	for id, v := range s.online {
+		if d, ok := s.store.Drive(id); ok && d.Folder == "" {
+			add(v.MountPoint, d.Label)
+		}
+	}
+	return out
+}
+
+func (s *server) targets(list []struct{ Drive, Folder string }) ([]protect.Target, error) {
+	roots, err := ops.ConnectedRoots(s.store)
+	if err != nil {
+		return nil, err
+	}
+	var out []protect.Target
+	for _, t := range list {
+		root, ok := roots[t.Drive]
+		if !ok {
+			return nil, errors.New("a target drive is not connected")
+		}
+		out = append(out, protect.Target{DriveID: t.Drive, Root: root, Folder: t.Folder})
+	}
+	return out, nil
+}
+
+func (s *server) handleOffload(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Source  string
+		Pattern string
+		All     bool
+		Targets []struct{ Drive, Folder string }
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	src, err := drives.ExpandPath(req.Source)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	ts, err := s.targets(req.Targets)
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	rep, err := protect.Offload(s.store, src, ts, protect.OffloadOptions{Pattern: req.Pattern, All: req.All})
+	for _, t := range ts {
+		s.invalidate(t.DriveID)
+	}
+	if err != nil {
+		fail(w, 422, err.Error())
+		return
+	}
+	var problems []string
+	for _, f := range rep.Files {
+		for i, st := range f.Status {
+			if st != "copied" && st != "already there" && len(problems) < 100 {
+				lbl := rep.Targets[min(i, len(rep.Targets)-1)].DriveID
+				if d, ok := s.store.Drive(lbl); ok {
+					lbl = d.Label
+				}
+				problems = append(problems, f.Rel+" → "+lbl+": "+st)
+			}
+		}
+	}
+	safe := rep.SafeEverywhere() && len(ts) >= 2
+	rep.Files = nil // the list can be long; the problems are above
+	writeJSON(w, map[string]any{"report": rep, "safe": safe, "problems": problems})
+}
+
+func (s *server) homeUnique() (protect.Unique, error) {
+	home, err := drives.HomeDir()
+	if err != nil {
+		return protect.Unique{}, err
+	}
+	hd, ok := protect.HomeEntry(s.store, home)
+	if !ok {
+		return protect.Unique{}, errors.New("your home folder isn't catalogued yet: add “This computer – home folder” first")
+	}
+	return protect.OnlyHere(s.store, hd)
+}
+
+func (s *server) handleReinstallCheck(w http.ResponseWriter, r *http.Request) {
+	u, err := s.homeUnique()
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	writeJSON(w, u)
+}
+
+func (s *server) handleReinstallBackup(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Drive, Folder string }
+	if err := readJSON(r, &req); err != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	u, err := s.homeUnique()
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	if req.Drive == u.DriveID {
+		fail(w, 409, "choose another drive: a backup on the computer's own disk is lost with the reinstall")
+		return
+	}
+	ts, err := s.targets([]struct{ Drive, Folder string }{{req.Drive, req.Folder}})
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	res, err := protect.BackupUnique(s.store, u, ts[0], nil)
+	s.invalidate(req.Drive)
+	if err != nil {
+		fail(w, 422, err.Error())
+		return
+	}
+	writeJSON(w, res)
+}
+
+func (s *server) handleReinstallRestore(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Dir string }
+	if err := readJSON(r, &req); err != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	dir, err := drives.ExpandPath(req.Dir)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	home, err := drives.HomeDir()
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	res, err := protect.Restore(dir, home, nil)
+	if err != nil {
+		fail(w, 422, err.Error())
+		return
+	}
+	writeJSON(w, res)
+}

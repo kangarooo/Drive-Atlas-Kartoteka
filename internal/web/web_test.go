@@ -264,3 +264,47 @@ func TestOrganizeAPI(t *testing.T) {
 		t.Fatal("plan not saved")
 	}
 }
+
+func TestProtectAPI(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, p := range []string{"A", "B", "Card/DCIM/100CANON"} {
+		os.MkdirAll(filepath.Join(home, filepath.FromSlash(p)), 0o755)
+	}
+	os.WriteFile(filepath.Join(home, "Card/DCIM/100CANON/IMG_1.JPG"), []byte("photo"), 0o644)
+	s, st := testServer(t)
+	for _, f := range []string{"~/A", "~/B"} {
+		if w := post(s, "/api/add", `{"folder":"`+f+`","thumbs":"none"}`); w.Code != 200 {
+			t.Fatalf("add %s: %s", f, w.Body)
+		}
+		waitScan(t, s)
+	}
+	var ids []string
+	for _, d := range st.Drives() {
+		if d.Folder != "" {
+			ids = append(ids, d.ID)
+		}
+	}
+	body := `{"source":"~/Card","pattern":"","targets":[{"drive":"` + ids[0] + `","folder":"Imp"},{"drive":"` + ids[1] + `","folder":"Imp"}]}`
+	w := post(s, "/api/protect/offload", body)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"safe":true`) {
+		t.Fatalf("offload: %d %s", w.Code, w.Body)
+	}
+	for _, d := range []string{"A", "B"} {
+		if b, err := os.ReadFile(filepath.Join(home, d, "Imp/DCIM/100CANON/IMG_1.JPG")); err != nil || string(b) != "photo" {
+			t.Fatalf("not copied to %s: %v", d, err)
+		}
+	}
+	r := do(s, "GET", "/api/protect/status?all=1", "tok", s.host)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), "shoots") {
+		t.Fatalf("status: %s", r.Body)
+	}
+	r = do(s, "GET", "/api/protect/health", "tok", s.host)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), "warnings") {
+		t.Fatalf("health: %s", r.Body)
+	}
+	if r := do(s, "GET", "/api/protect/reinstall", "tok", s.host); r.Code != 409 {
+		t.Fatalf("reinstall without a catalogued home: %d", r.Code)
+	}
+}

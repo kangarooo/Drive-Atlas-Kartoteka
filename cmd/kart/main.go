@@ -72,6 +72,14 @@ Publish (copies only; originals are never changed):
   kart publish wordpress <folder> --site https://… --user …   one gallery post per folder (drafts)
   kart publish rclone <folder> <remote>:<path>         S3, Backblaze, Google Drive… via rclone
 
+Protect:
+  kart offload <card> --to <drive>:<folder> --to <other drive>:<folder>
+                               copy a memory card to two drives, checked with SHA-256
+  kart backups                 folders of photos that exist on only one drive
+  kart health                  full, failing (SMART) or long-unplugged drives
+  kart reinstall check|backup --to <drive>:<folder>|restore <folder>
+                               what is only on this computer; back it up; put it back
+
   kart plans · kart plan <id> · kart plan rm <id>
   kart apply <id> [--dry-run]  carry out a plan (steps on unplugged drives wait)
   kart undo <id>               undo a plan
@@ -205,6 +213,14 @@ func run(args []string) error {
 		return cmdExport(st, rest)
 	case "publish", "upload":
 		return cmdPublish(st, rest)
+	case "offload", "import":
+		return cmdOffload(st, rest)
+	case "backups", "backup-status":
+		return cmdBackups(st, rest)
+	case "health":
+		return cmdHealth(st, rest)
+	case "reinstall":
+		return cmdReinstall(st, rest)
 	}
 	return fmt.Errorf("unknown command %q – run `kart help`", cmd)
 }

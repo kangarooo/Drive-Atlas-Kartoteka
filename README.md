@@ -31,13 +31,13 @@ Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-**Contents:** [What it does](#what-it-does-v060) ·
+**Contents:** [What it does](#what-it-does-v070) ·
 [Install](#install) · [Quick start](#quick-start) ·
 [Search and filters](#search-and-filters) · [Commands](#commands) ·
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v0.6.0)
+## What it does (v0.7.0)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -300,6 +300,20 @@ uploaded.
 In the window app: the **Publish** tab (make copies → upload to WordPress, or
 with rclone). The password is used once and never saved.
 
+## Protect (v0.7)
+
+| Command | What it does |
+|---|---|
+| `kart offload <card> --to <drive>:<folder> --to <other drive>:<folder>` | Copies a memory card (photos, RAW, video, sound, `.xmp`) to two drives at once, into date folders (`--pattern`, default `{date:YYYY}/{date:YYYY-MM-DD}`). Every copy is read back and checked with SHA-256; files already safely there are skipped, so an interrupted offload just runs again; a different file with the same name is never overwritten; the card is never changed. When everything is on both drives it tells you the card can be formatted |
+| `kart backups [--all]` | Folders of photos and videos that exist on only one drive ("only here") or partly, with what one dead disk would take |
+| `kart health` | Drives over 90 % full, unplugged for 9+ months (spin them up yearly), catalogs over a year old, and the disk's own SMART verdict and bad sectors when `smartctl` is installed |
+| `kart reinstall check` | What only this computer has (files in your catalogued home folder that no other drive holds; caches left out), plus SSH/GPG keys, mail, browser profiles, password databases |
+| `kart reinstall backup --to <drive>:<folder>` | Copies exactly that to another drive, checked, with `INSTALLED-PROGRAMS.txt`, `CHECKLIST.txt` and a manifest |
+| `kart reinstall restore <folder>` | Puts it back into the new home folder, never overwriting a file that is there; damaged backup copies are detected |
+
+In the window app: the **Protect** tab, which also offers connected camera
+cards (drives with a DCIM folder) as offload sources.
+
 ## Commands
 
 | Command | What it does |
@@ -398,7 +412,7 @@ Every idea collected for this project so far, and where it stands.
 | ~~Show differences between versions (diff)~~ **done in 0.4** | Text, Word, PDF, spreadsheet (cell by cell) and image comparison, with a one-line summary of what changed |
 | ~~Copies spread over different folders → best restructuring into one folder~~ **done in 0.4** | Compare folders by content (identical, subset, overlapping, diverged), score the best home folder, merge plan that keeps renamed side documents; steps on unplugged drives wait until they're connected |
 | ~~Merge top folders so they're less nested~~ **done in 0.4** | Collapse single-folder chains, double folders after unzipping and repeated names; keep meaningful levels (RAW/Edited/Export) and folders other programs rely on (DCIM, Lightroom, `.git`) |
-| **Backup before reinstalling**, to a backup drive or online storage | "Before reinstall" mode: find what isn't saved anywhere else, encrypted backup (restic/kopia, rclone), checklist (installed apps, licences, browser profiles, mail, keys), restore wizard |
+| ~~Backup before reinstalling~~ **done in 0.7**, to a backup drive or online storage | "Before reinstall" mode: find what isn't saved anywhere else, encrypted backup (restic/kopia, rclone), checklist (installed apps, licences, browser profiles, mail, keys), restore wizard |
 | ~~Near-duplicates~~ **done in 0.4** (resized or re-exported copies) | Visual fingerprints; RAW+JPEG pairs treated as one |
 | Offline Files: recognise what's in photos | On-device photo understanding ("dog", "sunset", also in Latvian), searchable while unplugged |
 | Offline Files: system search integration | Find unplugged-drive files from Spotlight, Windows Search, KDE/GNOME search |
@@ -407,9 +421,9 @@ Every idea collected for this project so far, and where it stands.
 
 ### Other suggestions on the roadmap
 
-Memory-card offload to two drives with checksums · backup status ("this shoot
+~~Memory-card offload to two drives with checksums · backup status ("this shoot
 exists on only one drive") · drive health warnings (SMART, "not plugged in for
-9 months") · fast culling mode with ratings written to XMP · Lightroom catalog
+9 months")~~ (done in 0.7) · fast culling mode with ratings written to XMP · Lightroom catalog
 awareness · QR labels to stick on drives · plugins · a native desktop window
 and signed installers.
 
