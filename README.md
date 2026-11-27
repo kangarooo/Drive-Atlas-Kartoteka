@@ -31,13 +31,13 @@ Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-**Contents:** [What it does](#what-it-does-v031) ·
+**Contents:** [What it does](#what-it-does-v041) ·
 [Install](#install) · [Quick start](#quick-start) ·
 [Search and filters](#search-and-filters) · [Commands](#commands) ·
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v0.3.1)
+## What it does (v0.4.1)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -241,7 +241,7 @@ with name, drive, folder, size, date and camera. **Favorites** and
 Copies on unplugged drives are compared using the hashes saved earlier. Copies
 on backup drives are usually there on purpose, and nothing is ever deleted.
 
-## Clean up (v0.4, terminal version)
+## Clean up (v0.4)
 
 Suggestions first; files change only through a saved plan that you apply,
 with a dry run and undo. Nothing is ever deleted, an existing file is never
@@ -257,7 +257,11 @@ overwritten, and steps on unplugged drives wait until they are connected.
 | `kart pairs` | RAW+JPEG pairs and files that lost their partner |
 | `kart plans` · `kart plan <id>` · `kart apply <id> [--dry-run]` · `kart undo <id>` | Look at, try, apply and undo plans |
 
-The window app doesn't show these yet; that comes next.
+In the window app it's the **Clean up** tab: *Document versions* (tick two to
+compare), *Folder copies*, *Nested folders*, *Similar photos* (side by side),
+*RAW + JPEG*, and *Plans & undo* with **Dry run**, **Apply** and **Undo**
+buttons. Comparisons open in a window: changed lines in red/green, changed
+cells as a table, and for photos a picture with the changes in red.
 
 ## Commands
 

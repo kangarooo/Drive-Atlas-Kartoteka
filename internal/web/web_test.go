@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -175,4 +177,64 @@ func waitScan(t *testing.T, s *server) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("scan did not finish")
+}
+
+func TestCleanupPlanFlow(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for p, body := range map[string]string{"Docs/offer final.txt": "price 1\n", "Docs/offer final (2).txt": "price 2\n", "Shoot/Shoot/a.txt": "x"} {
+		full := filepath.Join(home, filepath.FromSlash(p))
+		os.MkdirAll(filepath.Dir(full), 0o755)
+		os.WriteFile(full, []byte(body), 0o644)
+	}
+	os.Chtimes(filepath.Join(home, "Docs/offer final.txt"), time.Now().Add(-time.Hour), time.Now().Add(-time.Hour))
+	s, _ := testServer(t)
+	if w := post(s, "/api/add", `{"mount":"~","thumbs":"none"}`); w.Code != 200 {
+		t.Fatalf("add: %s", w.Body)
+	}
+	waitScan(t, s)
+
+	var vs struct{ Families []struct{ Key string } }
+	_ = json.Unmarshal(do(s, "GET", "/api/versions?all=1", "tok", s.host).Body.Bytes(), &vs)
+	if len(vs.Families) != 1 {
+		t.Fatalf("families: %+v", vs)
+	}
+	var fl struct{ Flats []struct{ Key string } }
+	_ = json.Unmarshal(do(s, "GET", "/api/flatten", "tok", s.host).Body.Bytes(), &fl)
+	if len(fl.Flats) != 1 {
+		t.Fatalf("flats: %+v", fl)
+	}
+	w := post(s, "/api/plan/new", `{"kind":"flatten","key":`+strconv.Quote(fl.Flats[0].Key)+`}`)
+	var p struct{ ID string }
+	_ = json.Unmarshal(w.Body.Bytes(), &p)
+	if w.Code != 200 || p.ID == "" {
+		t.Fatalf("plan: %d %s", w.Code, w.Body)
+	}
+	w = post(s, "/api/plan/apply", `{"id":"`+p.ID+`","dry":true}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"done":2`) {
+		t.Fatalf("dry: %s", w.Body)
+	}
+	if _, err := os.Stat(filepath.Join(home, "Shoot/Shoot/a.txt")); err != nil {
+		t.Fatal("dry run changed files")
+	}
+	if w = post(s, "/api/plan/apply", `{"id":"`+p.ID+`"}`); w.Code != 200 {
+		t.Fatalf("apply: %s", w.Body)
+	}
+	if _, err := os.Stat(filepath.Join(home, "Shoot/a.txt")); err != nil {
+		t.Fatal("not applied")
+	}
+	if w = post(s, "/api/plan/rm", `{"id":"`+p.ID+`"}`); w.Code != 409 {
+		t.Fatal("an applied plan must not be removable")
+	}
+	if w = post(s, "/api/plan/undo", `{"id":"`+p.ID+`"}`); w.Code != 200 {
+		t.Fatalf("undo: %s", w.Body)
+	}
+	if _, err := os.Stat(filepath.Join(home, "Shoot/Shoot/a.txt")); err != nil {
+		t.Fatal("not undone")
+	}
+	r := do(s, "GET", "/api/diff?"+url.Values{"da": {p.ID}}.Encode(), "tok", s.host)
+	if r.Code == 200 {
+		t.Fatal("diff with an unknown drive must fail")
+	}
 }

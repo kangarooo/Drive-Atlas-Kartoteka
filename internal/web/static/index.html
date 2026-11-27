@@ -160,6 +160,29 @@ dialog h3 { margin: 0 0 4px; }
 .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .star { font-size: 16px; line-height: 1; }
 .card .favmark { position: absolute; right: 8px; top: 6px; color: #f5b301; font-size: 18px; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.bar.clean { flex-wrap: wrap; row-gap: 8px; }
+.bar.clean .crumbs { flex: 0 0 auto; white-space: nowrap; }
+.group .m > span:not(.dot):not(.tag):not(.hint) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group .m > .hint, .group .m > b { white-space: nowrap; }
+.group .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.group .h { cursor: default; }
+.tag { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--hover); color: var(--muted); white-space: nowrap; }
+.tag.ok { background: var(--accent-soft); color: var(--accent); }
+.tag.warn { color: var(--warn); max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.strip { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.strip figure { margin: 0; width: 180px; cursor: pointer; }
+.strip img { width: 180px; height: 130px; object-fit: cover; border-radius: 8px; background: var(--hover); display: block; }
+.strip figcaption { font-size: 12px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+pre.diff { font-size: 12px; background: var(--hover); border-radius: 8px; padding: 10px; overflow: auto; max-height: 60vh; margin: 0; white-space: pre-wrap; }
+pre.diff .add, td.add { color: #1d8a4a; background: color-mix(in srgb, #2ecc71 14%, transparent); }
+pre.diff .del, td.del { color: var(--danger); background: color-mix(in srgb, #e74c3c 12%, transparent); }
+pre.diff .skip { color: var(--faint); }
+ol.steps { font-size: 13px; margin: 8px 0; padding-left: 26px; max-height: 340px; overflow: auto; }
+ol.steps li { padding: 2px 0; word-break: break-all; }
+ol.steps li.st-done { color: #1d8a4a; } ol.steps li.st-failed .err { color: var(--danger); }
+ol.steps li.st-undone, ol.steps li.st-waiting { color: var(--faint); }
+dialog.wide { width: min(1000px, 96vw); }
+#diffSum { white-space: pre-wrap; }
 @media (max-width: 1000px) { body { grid-template-columns: 230px 1fr 0; } #preview { display: none; } }
 </style>
 </head>
@@ -178,6 +201,7 @@ dialog h3 { margin: 0 0 4px; }
     <button id="tabBrowse" class="active">Browse</button>
     <button id="tabFavs">Favorites</button>
     <button id="tabDupes">Duplicates</button>
+    <button id="tabClean">Clean up</button>
     <button id="tabHelp" class="ghost" title="Search help">?</button>
   </div>
 </header>
@@ -188,6 +212,14 @@ dialog h3 { margin: 0 0 4px; }
 <footer><span id="status" class="grow">Ready</span><span id="prog"></span><span id="ver"></span></footer>
 <div id="toast" class="toast"></div>
 
+<dialog id="dlgDiff" class="wide">
+  <form method="dialog">
+    <h3 id="diffTitle"></h3>
+    <div class="hint" id="diffSum"></div>
+    <div id="diffBody" style="margin-top:12px"></div>
+    <div class="row"><button value="close" class="primary">Close</button></div>
+  </form>
+</dialog>
 <dialog id="dlgAdd">
   <form method="dialog" class="form" id="formAdd">
     <h3>Add drive</h3>
@@ -406,6 +438,7 @@ function viewToggle() {
 function renderMain() {
   const main = $("#main"); main.replaceChildren();
   if (S.mode === "dupes") return renderDupes();
+  if (S.mode === "clean") return renderClean();
   if (S.mode === "drives") return renderOverview();
   if (S.mode === "favs") return renderFavs();
   if (S.mode === "help") return renderHelp();
@@ -764,18 +797,224 @@ function editDialog(d) {
   dlg.returnValue = ""; dlg.showModal();
 }
 
+// ---------- clean up ----------
+const CLEAN_TABS = [["versions", "Document versions"], ["folders", "Folder copies"], ["flatten", "Nested folders"],
+  ["similar", "Similar photos"], ["pairs", "RAW + JPEG"], ["plans", "Plans & undo"]];
+S.clean = { tab: "versions", data: {} };
+const CLEAN_INFO = {
+  versions: "Documents saved in several versions (“report final (2).docx”, “report_v3.docx”). The newest is suggested as the main one; older ones get clear names. Click two versions to see what changed.",
+  folders: "Folders that are copies of each other, on one drive or across drives, with the best folder to keep. A merge plan brings the missing files there; files already there stay where they are, and nothing is deleted.",
+  flatten: "Folders inside a folder of the same name (often left by unzipping) or with a name that says nothing (“New folder”). DCIM, Lightroom, .git and RAW/Edited/Export folders are never touched.",
+  similar: "Photos that look the same although the files differ: resized, re-exported or lightly edited copies. A RAW and the JPEG shot with it count as one photo. Connected drives are read where needed.",
+  pairs: "Folders with RAW+JPEG pairs, and files that lost their partner (often a JPEG deleted while culling, or a RAW not copied).",
+  plans: "Every change is a plan: look at it, try it (dry run), apply it, and undo it any time. Steps on unplugged drives wait until you connect the drive and apply again.",
+};
+function renderClean() {
+  const main = $("#main"), C = S.clean;
+  const seg = el("div", { class: "seg" });
+  for (const [k, label] of CLEAN_TABS) seg.append(el("button", { class: C.tab === k ? "active" : "", onclick: () => { C.tab = k; renderMain(); } }, label));
+  const btn = C.tab === "plans" ? null : el("button", { class: "primary", onclick: () => loadClean(C.tab) }, C.data[C.tab] ? "Search again" : "Find");
+  main.append(el("div", { class: "bar clean" }, el("div", { class: "crumbs" }, el("b", {}, "Clean up")), seg, btn || ""));
+  main.append(el("div", { class: "note" }, CLEAN_INFO[C.tab]));
+  if (C.tab === "plans") { if (!C.data.plans) { loadClean("plans"); return; } return renderPlans(C.data.plans.plans); }
+  const d = C.data[C.tab];
+  if (!d) return;
+  ({ versions: renderVersions, folders: renderFolderPairs, flatten: renderFlats, similar: renderSimilar, pairs: renderPairs })[C.tab](d);
+}
+async function loadClean(tab) {
+  const url = { versions: "/api/versions?all=1", folders: "/api/folders", flatten: "/api/flatten", similar: "/api/similar", pairs: "/api/pairs", plans: "/api/plans" }[tab];
+  setStatus("Looking…");
+  const p = $("#prog"); p.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try { S.clean.data[tab] = await api(url); setStatus("Ready"); }
+  catch (e) { toast("⚠ " + e.message); setStatus("Ready"); }
+  p.replaceChildren(); if (S.mode === "clean" && S.clean.tab === tab) { $("#main").replaceChildren(); renderClean(); }
+}
+const nothing = msg => $("#main").append(el("div", { class: "welcome" }, el("p", {}, msg)));
+function memberRow(m, extra, onclick) {
+  return el("div", { class: "m", onclick: onclick || (() => jump(m.drive, m.path)) },
+    el("span", { class: "dot" + (m.online ? " on" : "") }), el("b", {}, m.label), el("span", {}, m.path), extra || "");
+}
+async function makePlan(kind, key, mode) {
+  try {
+    const p = await api("/api/plan/new", { kind, key, mode: mode || "" });
+    S.clean.data.plans = null; S.clean.tab = "plans"; S.clean.open = p.id;
+    toast(`Plan made: ${p.steps.length} steps. Try it with “Dry run” first.`); renderMain();
+  } catch (e) { toast("⚠ " + e.message); }
+}
+
+function renderVersions(d) {
+  const main = $("#main");
+  if (!d.families.length) return nothing("No documents in several versions found.");
+  for (const f of d.families) {
+    const box = el("div", { class: "group" }, el("div", { class: "h" }, el("span", {}, f.name),
+      el("span", { class: "hint" }, `${f.versions} versions · ${f.members.length} files`)));
+    f._sel = [];
+    f.members.forEach((m, i) => {
+      const tag = m.main ? el("span", { class: "tag ok" }, "newest – main") : m.copy >= 0 ? el("span", { class: "tag" }, "copy of " + (m.copy + 1)) :
+        m.suggested ? el("span", { class: "tag warn" }, "→ " + m.suggested) : "";
+      const cb = el("input", { type: "checkbox", title: "Pick two to compare", onclick: ev => { ev.stopPropagation();
+        if (cb.checked) f._sel.push(i); else f._sel = f._sel.filter(x => x !== i);
+        if (f._sel.length === 2) { const [a, b] = f._sel.map(j => f.members[j]); showDiff(a, b); } } });
+      box.append(el("div", { class: "m" }, cb, el("span", { class: "dot" + (m.online ? " on" : "") }), el("b", {}, m.label),
+        el("span", { onclick: () => jump(m.drive, m.path) }, m.path), el("span", { class: "hint" }, size(m.size) + " · " + date(m.mtime)), tag));
+    });
+    const anySide = f.members.some(m => m.suggested);
+    box.append(el("div", { class: "btns" },
+      el("button", { onclick: () => showDiff(f.members[1], f.members[0]) }, "Compare with newest"),
+      anySide ? el("button", { onclick: () => makePlan("versions", f.key, "rename") }, "Plan: rename older versions") : "",
+      anySide ? el("button", { onclick: () => makePlan("versions", f.key, "collect") }, "Plan: gather in _versions") : ""));
+    main.append(box);
+  }
+}
+
+function renderFolderPairs(d) {
+  const main = $("#main");
+  if (!d.matches.length) return nothing("No folders with copies of each other's files found.");
+  for (const m of d.matches) {
+    const keep = x => (m.keep === x) ? el("span", { class: "tag ok" }, "keep here") : "";
+    const box = el("div", { class: "group" }, el("div", { class: "h" }, el("span", {}, m.relation + " · " + m.summary),
+      el("span", { class: "hint" }, `${size(m.wasted)} held twice`)),
+      memberRow({ ...m.a, path: m.a.path + ` (${m.a.files} files)` }, keep("a"), () => openDir(m.a.drive, m.a.path)),
+      memberRow({ ...m.b, path: m.b.path + ` (${m.b.files} files)` }, keep("b"), () => openDir(m.b.drive, m.b.path)),
+      el("div", { class: "hint" }, `${m.common} same · ${m.onlyA} only in first · ${m.onlyB} only in second · ${m.changed} changed · best home: ${m.reason}`));
+    if ((m.keep === "a" ? m.onlyB : m.onlyA) + m.changed > 0)
+      box.append(el("div", { class: "btns" }, el("button", { onclick: () => makePlan("merge", m.key) }, "Plan: bring missing files into the kept folder")));
+    main.append(box);
+  }
+}
+
+function renderFlats(d) {
+  const main = $("#main");
+  if (!d.flats.length) return nothing("No needlessly nested folders found.");
+  for (const f of d.flats) main.append(el("div", { class: "group" },
+    el("div", { class: "h" }, el("span", {}, f.inner), el("span", { class: "hint" }, f.items + " items move up")),
+    memberRow({ drive: f.drive, label: f.label, online: f.online, path: f.inner }, "", () => openDir(f.drive, f.inner)),
+    el("div", { class: "hint" }, f.reason + " · after: " + f.after),
+    el("div", { class: "btns" }, el("button", { onclick: () => makePlan("flatten", f.key) }, "Plan: flatten"))));
+}
+
+function renderSimilar(d) {
+  const main = $("#main");
+  if (!d.groups.length) return nothing("No similar photos found. Photos on unplugged drives are compared only if they were read while connected.");
+  for (const g of d.groups) {
+    const strip = el("div", { class: "strip" });
+    for (const p of g.photos) {
+      const fig = el("figure", { onclick: () => jump(p.drive, p.path), title: p.label + ":" + p.path },
+        el("img", { src: thumbURL(p.drive, p.path), loading: "lazy", alt: "" }),
+        el("figcaption", {}, el("span", { class: "dot" + (p.online ? " on" : "") }), " " + p.path.split("/").pop() +
+          (p.pair ? " + " + p.pair.split("/").pop().split(".").pop().toUpperCase() : "")),
+        el("figcaption", { class: "hint" }, p.label + " · " + size(p.size) + (p.exact ? " · identical file" : "")));
+      strip.append(fig);
+    }
+    const box = el("div", { class: "group" }, el("div", { class: "h" }, el("span", {}, g.photos.length + " photos"), el("span", { class: "hint" }, g.note)), strip);
+    if (g.photos.length >= 2) box.append(el("div", { class: "btns" }, el("button", { onclick: () => showDiff(g.photos[1], g.photos[0]) }, "Compare first two")));
+    main.append(box);
+  }
+}
+
+function renderPairs(d) {
+  const main = $("#main");
+  const withLone = d.folders.filter(f => (f.loneRaw || []).length + (f.loneJpeg || []).length);
+  const pairs = d.folders.reduce((n, f) => n + f.pairs, 0);
+  main.append(el("p", { class: "hint" }, `${int(pairs)} RAW+JPEG pairs in ${d.folders.length} folders · ${withLone.length} folders with files that lost their partner`));
+  for (const f of withLone) {
+    const box = el("div", { class: "group" }, el("div", { class: "h" }, el("span", {}, f.label + ": " + (f.folder || "/")),
+      el("span", { class: "hint" }, `${f.pairs} pairs`)));
+    const list = (ps, what) => { if (ps && ps.length) box.append(el("div", { class: "hint" }, `${ps.length} ${what}: ` + ps.slice(0, 8).map(p => p.split("/").pop()).join(", ") + (ps.length > 8 ? " …" : ""))); };
+    list(f.loneRaw, "RAW without JPEG"); list(f.loneJpeg, "JPEG without RAW");
+    box.append(el("div", { class: "btns" }, el("button", { onclick: () => openDir(f.drive, f.folder) }, "Open folder")));
+    main.append(box);
+  }
+}
+
+function renderPlans(plans) {
+  const main = $("#main");
+  if (!plans.length) return nothing("No plans yet. Make one from a suggestion in the other views.");
+  for (const p of plans) {
+    const c = p.count || {};
+    const counts = ["done", "waiting", "failed", "undone"].filter(k => c[k]).map(k => `${c[k]} ${k}`).join(" · ");
+    const box = el("div", { class: "group" + (S.clean.open === p.id ? " open" : "") }, el("div", { class: "h", onclick: () => { S.clean.open = S.clean.open === p.id ? null : p.id; $("#main").replaceChildren(); renderClean(); } },
+      el("span", {}, p.title), el("span", { class: "hint" }, `${p.state} · ${p.steps.length} steps${counts ? " · " + counts : ""} · ${p.id}`)));
+    if (S.clean.open === p.id) {
+      const ol = el("ol", { class: "steps" });
+      p.steps.forEach((s, i) => ol.append(el("li", { class: "st-" + (s.status || "todo") }, p.lines[i],
+        s.note ? el("div", { class: "hint" }, s.note) : "", s.error ? el("div", { class: "err" }, "✗ " + s.error) : "")));
+      box.append(ol);
+    }
+    const act = (what, label, primary) => el("button", { class: primary ? "primary" : "", onclick: () => planAct(p, what) }, label);
+    const btns = el("div", { class: "btns" });
+    if (p.state !== "done" && p.state !== "undone") { btns.append(act("dry", "Dry run")); btns.append(act("apply", p.state === "new" ? "Apply" : "Apply the rest", true)); }
+    if ((c.done || 0) > 0) btns.append(act("undo", "Undo"));
+    if (!(c.done > 0)) btns.append(act("rm", "Remove plan"));
+    box.append(btns);
+    main.append(box);
+  }
+}
+async function planAct(p, what) {
+  if (what === "apply" && !confirm(`Apply “${p.title}”?\n\n${p.steps.length} steps. Nothing is deleted or overwritten, and you can undo it.`)) return;
+  if (what === "undo" && !confirm(`Undo “${p.title}”?`)) return;
+  if (what === "rm" && !confirm("Remove this plan? Your files are not touched.")) return;
+  try {
+    const url = { dry: "/api/plan/apply", apply: "/api/plan/apply", undo: "/api/plan/undo", rm: "/api/plan/rm" }[what];
+    const r = await api(url, { id: p.id, dry: what === "dry" });
+    if (what === "rm") toast("Plan removed");
+    else {
+      const res = r.result;
+      showLines(what === "dry" ? "Dry run – nothing changed" : what === "undo" ? "Undone" : "Applied", res.lines || [],
+        `${res.done} ${what === "dry" ? "would be done" : "done"} · ${res.waiting} waiting for a drive · ${res.failed} ${what === "dry" ? "would fail" : "failed"}`);
+    }
+    S.clean.data.plans = null; S.clean.open = p.id;
+    if (what !== "dry") { S.clean.data.folders = S.clean.data.flatten = S.clean.data.versions = null; await loadDrives(); }
+    renderMain();
+  } catch (e) { toast("⚠ " + e.message); }
+}
+function showLines(title, lines, summary) {
+  const dlg = $("#dlgDiff"), body = $("#diffBody");
+  $("#diffTitle").textContent = title; $("#diffSum").textContent = summary;
+  body.replaceChildren(el("pre", { class: "diff" }, lines.map(l => el("div", { class: l.startsWith("✗") ? "del" : l.startsWith("⏸") ? "skip" : "" }, l))));
+  dlg.showModal();
+}
+
+// ---------- diff viewer ----------
+async function showDiff(a, b) {
+  if (!a || !b) return;
+  const dlg = $("#dlgDiff"), body = $("#diffBody");
+  $("#diffTitle").textContent = "Comparing…"; $("#diffSum").textContent = `A: ${a.label}:${a.path}\nB: ${b.label}:${b.path}`;
+  body.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  if (!dlg.open) dlg.showModal();
+  try {
+    const r = await api("/api/diff?" + qp({ da: a.drive, pa: a.path, db: b.drive, pb: b.path }));
+    $("#diffTitle").textContent = r.summary;
+    body.replaceChildren();
+    if (r.kind === "text" && r.lines) {
+      body.append(el("pre", { class: "diff" }, r.lines.map(l => el("div", { class: { "+": "add", "-": "del", "~": "skip" }[String.fromCharCode(l.op)] || "" },
+        (l.op === 43 ? "+ " : l.op === 45 ? "- " : "  ") + l.text))));
+    } else if (r.kind === "sheet" && r.cells) {
+      body.append(el("table", { class: "list" }, el("thead", {}, el("tr", {}, el("th", {}, "Sheet"), el("th", {}, "Cell"), el("th", {}, "Was"), el("th", {}, "Now"))),
+        el("tbody", {}, r.cells.slice(0, 2000).map(c => el("tr", {}, el("td", {}, c.sheet), el("td", {}, c.ref), el("td", { class: "del" }, c.old || "(empty)"), el("td", { class: "add" }, c.new || "(empty)"))))));
+    } else if (r.kind === "image") {
+      body.append(el("div", { class: "strip" },
+        el("figure", {}, el("img", { src: thumbURL(a.drive, a.path), alt: "" }), el("figcaption", {}, "A")),
+        el("figure", {}, el("img", { src: thumbURL(b.drive, b.path), alt: "" }), el("figcaption", {}, "B")),
+        r.image ? el("figure", {}, el("img", { src: "data:image/png;base64," + r.image, alt: "" }), el("figcaption", {}, "Changes in red")) : ""));
+    } else if (!r.same) body.append(el("p", { class: "hint" }, "This file type can't be shown line by line."));
+  } catch (e) { $("#diffTitle").textContent = "Can't compare"; body.replaceChildren(el("p", { class: "note warn" }, e.message)); }
+}
+
 // ---------- tabs ----------
 function setTab() {
   $("#tabDrives").classList.toggle("active", S.mode === "drives");
   $("#tabFavs").classList.toggle("active", S.mode === "favs");
   $("#tabBrowse").classList.toggle("active", S.mode === "browse");
   $("#tabDupes").classList.toggle("active", S.mode === "dupes");
+  $("#tabClean").classList.toggle("active", S.mode === "clean");
   $("#tabHelp").classList.toggle("active", S.mode === "help");
 }
 $("#tabBrowse").onclick = () => { S.mode = "browse"; setTab(); renderSide(); renderMain(); };
 $("#tabDrives").onclick = () => { S.mode = "drives"; setTab(); renderSide(); renderMain(); };
 $("#tabFavs").onclick = () => { S.mode = "favs"; setTab(); renderSide(); renderMain(); };
 $("#tabDupes").onclick = () => { S.mode = "dupes"; setTab(); renderSide(); renderMain(); };
+$("#tabClean").onclick = () => { S.mode = "clean"; setTab(); renderSide(); renderMain(); };
 $("#tabHelp").onclick = () => { S.mode = "help"; setTab(); renderMain(); };
 
 document.addEventListener("keydown", ev => {

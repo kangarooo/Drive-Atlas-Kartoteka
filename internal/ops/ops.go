@@ -211,8 +211,11 @@ func Remove(store *catalog.Store, id string) error {
 
 // Result reports what Apply or Undo did.
 type Result struct {
-	Done, Waiting, Failed, Skipped int
-	Lines                          []string // one per step that was looked at
+	Done    int      `json:"done"`
+	Waiting int      `json:"waiting"`
+	Failed  int      `json:"failed"`
+	Skipped int      `json:"skipped"`
+	Lines   []string `json:"lines"` // one per step that was looked at
 }
 
 // Roots maps drive IDs to the folder their catalog paths are relative to
