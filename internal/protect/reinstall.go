@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -35,60 +34,23 @@ func rebuild(rel string) bool {
 	return false
 }
 
-// Place is something worth checking before a reinstall.
-type Place struct {
-	Name   string `json:"name"`
-	Path   string `json:"path"` // relative to the home folder
-	Found  bool   `json:"found"`
-	Files  int    `json:"files"`
-	Bytes  int64  `json:"bytes"`
-	Advice string `json:"advice"`
-}
-
-// places that hold keys, settings and mail – easy to forget, hard to rebuild.
-func places() []Place {
-	ps := []Place{
-		{Name: "SSH keys", Path: ".ssh", Advice: "server and GitHub keys"},
-		{Name: "GPG keys", Path: ".gnupg", Advice: "also export them: gpg --export-secret-keys"},
-		{Name: "Thunderbird mail", Path: ".thunderbird", Advice: "mail, filters and accounts"},
-		{Name: "Firefox profile", Path: ".mozilla/firefox", Advice: "bookmarks, saved passwords; or use Firefox sync"},
-		{Name: "Chrome profile", Path: ".config/google-chrome", Advice: "or sign in to Chrome sync"},
-		{Name: "Chromium profile", Path: ".config/chromium"},
-		{Name: "Settings of programs", Path: ".config", Advice: "desktop and program settings"},
-		{Name: "Fonts you added", Path: ".local/share/fonts"},
-		{Name: "Lightroom catalogs", Path: "Pictures/Lightroom", Advice: "the .lrcat file holds all your edits"},
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		ps = append(ps,
-			Place{Name: "Mail", Path: "Library/Mail"},
-			Place{Name: "Chrome profile", Path: "Library/Application Support/Google/Chrome"},
-			Place{Name: "Firefox profile", Path: "Library/Application Support/Firefox"},
-			Place{Name: "Fonts you added", Path: "Library/Fonts"},
-			Place{Name: "Photos library", Path: "Pictures/Photos Library.photoslibrary", Advice: "or make sure iCloud Photos has everything"})
-	case "windows":
-		ps = append(ps,
-			Place{Name: "Firefox profile", Path: "AppData/Roaming/Mozilla/Firefox"},
-			Place{Name: "Chrome profile", Path: "AppData/Local/Google/Chrome/User Data"},
-			Place{Name: "Thunderbird mail", Path: "AppData/Roaming/Thunderbird"},
-			Place{Name: "Outlook data files", Path: "Documents/Outlook Files", Advice: ".pst files"},
-			Place{Name: "Desktop", Path: "Desktop"})
-	}
-	return ps
-}
-
-// Unique is what lives only on this computer.
+// Unique is what a reinstall backup takes from this computer.
 type Unique struct {
-	DriveID  string        `json:"drive"`
-	Folder   string        `json:"folder"` // the home folder
-	Files    int           `json:"files"`
-	Bytes    int64         `json:"bytes"`
-	Skipped  int64         `json:"skipped"` // bytes in caches and other rebuildable folders
-	Groups   []UniqueGroup `json:"groups"`  // by top-level folder
-	Places   []Place       `json:"places"`
-	KeyFiles []string      `json:"keyFiles,omitempty"` // password databases, wallets, licences
-	Paths    []string      `json:"-"`
-	Scanned  time.Time     `json:"scanned"`
+	DriveID   string          `json:"drive"`
+	Folder    string          `json:"folder"` // the home folder
+	All       bool            `json:"all"`    // all user files, not only those no other drive has
+	Files     int             `json:"files"`
+	Bytes     int64           `json:"bytes"`
+	Skipped   int64           `json:"skipped"`   // bytes in caches and other rebuildable folders
+	Elsewhere int64           `json:"elsewhere"` // bytes left out because another drive has them
+	Groups    []UniqueGroup   `json:"groups"`    // by top-level folder
+	Locations []FoundLocation `json:"locations"`
+	AppData   []AppDataArea   `json:"appData"`
+	DotFiles  []AppData       `json:"dotFiles,omitempty"`
+	Education []string        `json:"education"`
+	KeyFiles  []string        `json:"keyFiles,omitempty"` // password databases, wallets, licences
+	Paths     []string        `json:"-"`
+	Scanned   time.Time       `json:"scanned"`
 }
 
 // UniqueGroup sums unique files under one top-level folder.
@@ -112,39 +74,68 @@ func HomeEntry(store *catalog.Store, home string) (catalog.Drive, bool) {
 	return catalog.Drive{}, false
 }
 
+// SelectOptions choose what a reinstall backup takes.
+type SelectOptions struct {
+	All  bool   // every user file (caches excepted), not only what no other drive has
+	GOOS string // for tests; default: this computer's
+}
+
 // OnlyHere finds the files of this computer's home folder (as catalogued)
 // that no other drive in the catalog holds – what a reinstall would lose.
 func OnlyHere(store *catalog.Store, homeDrive catalog.Drive) (Unique, error) {
+	return Select(store, homeDrive, SelectOptions{})
+}
+
+// Select picks the files of the catalogued home folder for a reinstall
+// backup: those no other drive holds (or all of them), without caches –
+// except known places where programs keep real data, which are always kept.
+// It also gathers what to tell people: known app-data places, the app-data
+// folders, dotfiles and advice.
+func Select(store *catalog.Store, homeDrive catalog.Drive, opt SelectOptions) (Unique, error) {
+	goos := opt.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
 	es, err := store.Entries(homeDrive.ID)
 	if err != nil {
 		return Unique{}, err
 	}
 	elsewhere := map[string]bool{}
-	for _, d := range store.Drives() {
-		if d.ID == homeDrive.ID {
-			continue
-		}
-		others, _ := store.Entries(d.ID)
-		for _, e := range others {
-			if !e.IsDir {
-				elsewhere[fmt.Sprintf("%s:%d", strings.ToLower(e.Name()), e.Size)] = true
-				if e.Hash != "" {
-					elsewhere["h:"+e.Hash] = true
+	if !opt.All {
+		for _, d := range store.Drives() {
+			if d.ID == homeDrive.ID {
+				continue
+			}
+			others, _ := store.Entries(d.ID)
+			for _, e := range others {
+				if !e.IsDir {
+					elsewhere[fmt.Sprintf("%s:%d", strings.ToLower(e.Name()), e.Size)] = true
+					if e.Hash != "" {
+						elsewhere["h:"+e.Hash] = true
+					}
 				}
 			}
 		}
 	}
-	u := Unique{DriveID: homeDrive.ID, Folder: homeDrive.Folder, Scanned: homeDrive.LastScan}
+	u := Unique{DriveID: homeDrive.ID, Folder: homeDrive.Folder, Scanned: homeDrive.LastScan, All: opt.All, Education: Education(goos)}
 	groups := map[string]*UniqueGroup{}
+	var files []string
+	var sizes []int64
 	for _, e := range es {
-		if e.IsDir || e.Size == 0 {
+		if e.IsDir {
 			continue
 		}
-		if rebuild(e.Path) {
+		files = append(files, e.Path)
+		sizes = append(sizes, e.Size)
+		if e.Size == 0 {
+			continue
+		}
+		if cacheName(e.Path) || rebuild(e.Path) && !InLocation(e.Path, goos) {
 			u.Skipped += e.Size
 			continue
 		}
-		if elsewhere[fmt.Sprintf("%s:%d", strings.ToLower(e.Name()), e.Size)] || (e.Hash != "" && elsewhere["h:"+e.Hash]) {
+		if !opt.All && (elsewhere[fmt.Sprintf("%s:%d", strings.ToLower(e.Name()), e.Size)] || (e.Hash != "" && elsewhere["h:"+e.Hash])) {
+			u.Elsewhere += e.Size
 			continue
 		}
 		u.Files++
@@ -171,34 +162,23 @@ func OnlyHere(store *catalog.Store, homeDrive catalog.Drive) (Unique, error) {
 		u.Groups = append(u.Groups, *g)
 	}
 	sort.Slice(u.Groups, func(i, j int) bool { return u.Groups[i].Bytes > u.Groups[j].Bytes })
-	sizes := map[string][2]int64{}
-	for _, e := range es {
-		if e.IsDir {
-			continue
-		}
-		for _, p := range places() {
-			if strings.HasPrefix(e.Path, p.Path+"/") {
-				s := sizes[p.Path]
-				sizes[p.Path] = [2]int64{s[0] + 1, s[1] + e.Size}
-			}
-		}
-	}
-	seen := map[string]bool{}
-	for _, p := range places() {
-		if seen[p.Path] {
-			continue
-		}
-		seen[p.Path] = true
-		s := sizes[p.Path]
-		p.Files, p.Bytes, p.Found = int(s[0]), s[1], s[0] > 0
-		if !p.Found {
-			if st, err := os.Stat(filepath.Join(homeDrive.Folder, filepath.FromSlash(p.Path))); err == nil && st.IsDir() {
-				p.Found = true // there, though not catalogued (hidden files skipped?)
-			}
-		}
-		u.Places = append(u.Places, p)
+	u.Locations = FindLocations(files, sizes, goos)
+	u.AppData = AppDataOverview(files, sizes, goos)
+	if goos != "windows" {
+		u.DotFiles = DotFiles(files, sizes)
 	}
 	return u, nil
+}
+
+// cacheName: a path through a folder that is a cache even inside a program's
+// data (browser caches are big and rebuilt by themselves).
+func cacheName(rel string) bool {
+	for _, c := range []string{"/Cache/", "/cache/", "/Code Cache/", "/GPUCache/", "/Service Worker/CacheStorage/", "/cache2/", "/ShaderCache/", "/GrShaderCache/"} {
+		if strings.Contains("/"+rel, c) {
+			return true
+		}
+	}
+	return false
 }
 
 // BackupResult reports a reinstall backup.
@@ -231,6 +211,9 @@ func BackupUnique(store *catalog.Store, u Unique, t Target, progress func(done, 
 	base := filepath.Join(t.Root, filepath.FromSlash(t.Folder), safe(host)+"-"+time.Now().Format("2006-01-02"))
 	if inside(base, u.Folder) {
 		return BackupResult{}, errors.New("the backup can't go inside the home folder it backs up; choose another drive")
+	}
+	if len(u.Paths) == 0 {
+		return BackupResult{}, ErrNothingToSave
 	}
 	res := BackupResult{Folder: base}
 	man := Manifest{Made: time.Now(), Host: host, Home: u.Folder, Files: map[string]string{}, Version: 1}
@@ -292,15 +275,19 @@ func checklist(u Unique) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Before reinstalling – made by Drive Atlas on %s\nHome folder: %s\n\n", time.Now().Format("2006-01-02 15:04"), u.Folder)
 	fmt.Fprintf(&b, "Copied here: %d files that no other catalogued drive had.\n\n", u.Files)
-	b.WriteString("Check these too:\n")
-	for _, p := range u.Places {
-		mark := "[ ]"
-		if !p.Found {
-			mark = "[-]"
+	b.WriteString("Good to know:\n")
+	for _, e := range u.Education {
+		b.WriteString("  • " + e + "\n")
+	}
+	b.WriteString("\nPlaces where programs keep data on this computer:\n")
+	for _, l := range u.Locations {
+		mark := "[x]"
+		if l.Outside {
+			mark = "[ ] copy by hand:"
 		}
-		fmt.Fprintf(&b, "%s %s (~/%s)", mark, p.Name, p.Path)
-		if p.Advice != "" {
-			fmt.Fprintf(&b, " – %s", p.Advice)
+		fmt.Fprintf(&b, "%s %s – %s", mark, l.Name, strings.Join(l.Paths, ", "))
+		if l.Advice != "" {
+			fmt.Fprintf(&b, " (%s)", l.Advice)
 		}
 		b.WriteString("\n")
 	}
@@ -328,55 +315,14 @@ Restore later with:  kart reinstall restore "<this folder>"
 type RestoreResult struct {
 	Restored int      `json:"restored"`
 	Present  int      `json:"present"`
-	Kept     int      `json:"kept"` // a different file was in the way; left alone
+	Kept     int      `json:"kept"`   // a different file was in the way; left alone
+	Edited   int      `json:"edited"` // copies changed since the backup (plain folders)
 	Failed   int      `json:"failed"`
 	Errors   []string `json:"errors,omitempty"`
 }
 
-// Restore copies a reinstall backup back into the home folder. Files that
-// are there already are left alone, even if they differ.
+// Restore copies a plain-folder reinstall backup back into the home folder.
+// Files that are there already are left alone, even if they differ.
 func Restore(backup, home string, progress func(done, total int, name string)) (RestoreResult, error) {
-	b, err := os.ReadFile(filepath.Join(backup, "manifest.json"))
-	if err != nil {
-		return RestoreResult{}, errors.New("no manifest.json there: give the folder made by `kart reinstall backup`")
-	}
-	var man Manifest
-	if err := json.Unmarshal(b, &man); err != nil {
-		return RestoreResult{}, err
-	}
-	rels := make([]string, 0, len(man.Files))
-	for rel := range man.Files {
-		rels = append(rels, rel)
-	}
-	sort.Strings(rels)
-	var res RestoreResult
-	for i, rel := range rels {
-		if strings.Contains(rel, "..") || path.IsAbs(rel) {
-			res.Failed++
-			continue
-		}
-		src := filepath.Join(backup, "home", filepath.FromSlash(rel))
-		sum, err := hashFile(src)
-		if err != nil || sum != man.Files[rel] {
-			res.Failed++
-			res.Errors = append(res.Errors, rel+": the backup copy is missing or damaged")
-			continue
-		}
-		st, err := copyVerified(src, filepath.Join(home, filepath.FromSlash(rel)), sum)
-		switch {
-		case err != nil && strings.Contains(err.Error(), "different file"):
-			res.Kept++
-		case err != nil:
-			res.Failed++
-			res.Errors = append(res.Errors, rel+": "+err.Error())
-		case st == "already there":
-			res.Present++
-		default:
-			res.Restored++
-		}
-		if progress != nil {
-			progress(i+1, len(rels), rel)
-		}
-	}
-	return res, nil
+	return RestoreAny(backup, home, RestoreOptions{Progress: progress})
 }

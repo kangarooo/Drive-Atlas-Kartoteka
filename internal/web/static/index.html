@@ -179,6 +179,14 @@ dialog h3 { margin: 0 0 4px; }
 .orgform label.check { display: flex; align-items: center; color: var(--text); font-size: 13px; }
 .orgform input[type=checkbox] { width: auto; margin: 0; }
 .orgform .row0 { display: flex; gap: 8px; }
+details.redet { margin: 8px 0; } details.redet summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+details.redet ul { margin: 6px 0; padding-left: 20px; } details.redet li { margin: 4px 0; }
+.recat { margin: 8px 0 10px; }
+.orgform table.list { table-layout: auto; }
+.orgform table.list td { white-space: normal; overflow-wrap: anywhere; }
+.orgform table.list td.num { white-space: nowrap; }
+.home-found { border-top: 1px solid var(--line); padding: 8px 0; }
+.orgform .note { overflow-wrap: anywhere; } #explorer td.folder { cursor: pointer; color: var(--accent); }
 .orgform .note a { margin-left: 6px; color: var(--accent); }
 .orgform .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .orgform input[type=text], .orgform input[type=password], .orgform select { width: 100%; }
@@ -1218,20 +1226,8 @@ async function renderProtect() {
     el("b", {}, w.label), el("span", {}, w.text)));
   main.append(hb);
   // 4. reinstall
-  const R = P.re || {};
-  const rb = el("div", { class: "group form orgform" }, el("div", { class: "h" }, el("span", {}, "Before reinstalling this computer")),
-    el("div", { class: "hint" }, "Finds the files in your home folder that no other drive has, and copies them – with a list of your programs and a checklist – to a drive. Caches and other rebuildable folders are left out."),
-    el("div", { class: "btns" }, el("button", { onclick: runReCheck }, "What is only on this computer?")), el("div", { id: "reOut" }),
-    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Back up to drive and folder"), el("div", { class: "row0" }, dsel(R.to = R.to || { folder: "Reinstall backup" }, "choose…"), inp(R.to, "folder"))),
-      el("div", {}, el("label", {}, "…or online with rclone (optional)"), inp(R, "remote", { placeholder: "e.g. b2:backups – encrypted before it leaves" }))),
-    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Password to encrypt it (optional on a drive, needed online)"), el("input", { type: "password", id: "rePw", autocomplete: "new-password" })),
-      el("div", {}, el("label", {}, "Password again"), el("input", { type: "password", id: "rePw2", autocomplete: "new-password" }))),
-    el("div", { class: "btns" }, el("button", { class: "primary", onclick: runReBackup }, "Back up")),
-    el("label", {}, "Restore from a backup folder or .kartbak file (after reinstalling)"), inp(R, "dir", { placeholder: "the folder with manifest.json, or the .kartbak file" }),
-    el("input", { type: "password", id: "reRestorePw", placeholder: "password (for a .kartbak file)", autocomplete: "off", style: "margin-top:6px" }),
-    el("div", { class: "btns" }, el("button", { onclick: runReRestore }, "Restore into my home folder")), el("div", { id: "reOut2" }));
-  P.re = R;
-  main.append(rb);
+  main.append(el("div", { id: "reinstall" }));
+  renderReinstall();
 }
 async function runOffload() {
   const F = S.prot.form, out = $("#offOut");
@@ -1247,47 +1243,182 @@ async function runOffload() {
     S.prot.status = null; S.prot.health = null; await loadDrives();
   } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
 }
+// ---------- before reinstalling ----------
+S.re = { all: false, format: "folder", to: { folder: "Reinstall backup" }, ex: null };
+function renderReinstall() {
+  const box = $("#reinstall"); if (!box) return;
+  const R = S.re, online = S.drives.filter(d => d.online && !d.folder || d.online && d.folder && !(R.check && R.check.unique && d.id === R.check.unique.drive));
+  const inp = (obj, key, attrs) => el("input", Object.assign({ type: "text", value: obj[key] || "", oninput: e => { obj[key] = e.target.value; } }, attrs || {}));
+  const dsel = el("select", { onchange: e => { R.to.drive = e.target.value; } }, [el("option", { value: "" }, "choose a drive…")].concat(online.map(d => el("option", { value: d.id }, d.label))));
+  dsel.value = R.to.drive || "";
+  const fsel = el("select", { onchange: e => { R.format = e.target.value; renderReinstall(); } },
+    ((R.check && R.check.formats) || [{ id: "folder", note: "plain copies" }, { id: "kartbak", note: "encrypted" }]).map(f => el("option", { value: f.id }, f.id + " – " + f.note)));
+  fsel.value = R.format;
+  const allBox = el("input", { type: "checkbox", onchange: e => { R.all = e.target.checked; R.check = null; runReCheck(); } }); allBox.checked = R.all;
+  const enc = R.format === "kartbak";
+  box.replaceChildren(el("div", { class: "group form orgform" },
+    el("div", { class: "h" }, el("span", {}, "Before reinstalling this computer")),
+    el("div", { class: "hint" }, "Finds your files and the hidden places where programs keep data, and saves them to another drive or online – with a checklist and the list of your programs. Caches are left out."),
+    el("label", { class: "check" }, allBox, el("span", {}, "All my files (not only what no other drive has)")),
+    el("div", { class: "btns" }, el("button", { onclick: runReCheck }, R.check ? "Check again" : "What should I save?")),
+    el("div", { id: "reOut" }),
+    el("div", { class: "grid2" },
+      el("div", {}, el("label", {}, "Save to drive and folder"), el("div", { class: "row0" }, dsel, inp(R.to, "folder"))),
+      el("div", {}, el("label", {}, "…or online with rclone (encrypted)"), inp(R, "remote", { placeholder: "e.g. b2:backups" }))),
+    el("label", {}, "Format"), fsel,
+    enc || (R.remote || "").trim() ? el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Password"), el("input", { type: "password", id: "rePw", autocomplete: "new-password" })),
+      el("div", {}, el("label", {}, "Password again"), el("input", { type: "password", id: "rePw2", autocomplete: "new-password" }))) : "",
+    el("div", { class: "btns" }, el("button", { class: "primary", onclick: runReBackup }, "Back up")),
+    el("div", { id: "reBk" })),
+    renderExplorer(),
+    el("div", { class: "group form orgform" }, el("div", { class: "h" }, el("span", {}, "Disk images and old disks")),
+      el("div", { class: "hint" }, "Open a raw disk image (.img, .dd; compressed .img.gz/.bz2/.zst are unpacked first) read-only – its partitions appear as drives – or point to an old disk, then copy a user folder from it into this computer. Only missing files are copied; nothing is overwritten. Clonezilla images must be restored with Clonezilla or Rescuezilla."),
+      el("label", {}, "Disk image, or a mounted old disk / user folder"), inp(R, "image", { placeholder: "e.g. /media/backup/old-laptop.img, E:\\, or /media/old/home/anna" }),
+      el("div", { class: "btns" }, el("button", { onclick: () => imageAct("mount") }, "Open image"), el("button", { onclick: () => imageAct("unpack") }, "Unpack .gz/.bz2/.zst"),
+        el("button", { onclick: () => imageAct("homes") }, "Find user folders"), R.mounted ? el("button", { onclick: () => imageAct("unmount") }, "Close image") : ""),
+      el("div", { id: "imgOut" })));
+  if (R.check) drawCheck();
+  if (R.imgHtml) $("#imgOut").replaceChildren(...R.imgHtml());
+}
 async function runReCheck() {
   const out = $("#reOut");
   out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
-  try {
-    const u = await api("/api/protect/reinstall");
-    out.replaceChildren(el("div", { class: "note" }, `${int(u.files)} files (${size(u.bytes)}) are only on this computer · ${size(u.skipped)} of caches left out · home folder catalog from ${ago(u.scanned)}`),
-      el("table", { class: "list" }, el("tbody", {}, (u.groups || []).slice(0, 15).map(g => el("tr", {}, el("td", {}, g.folder), el("td", { class: "num" }, int(g.files) + " files"), el("td", { class: "num" }, size(g.bytes)))))),
-      el("div", { class: "hint" }, "Also check: " + (u.places || []).filter(p => p.found).map(p => p.name).join(" · ") + ((u.keyFiles || []).length ? " · key files: " + u.keyFiles.join(", ") : "")));
-  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+  try { S.re.check = await api("/api/protect/reinstall?" + qp({ all: S.re.all ? 1 : 0 })); renderReinstall(); }
+  catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+function drawCheck() {
+  const c = S.re.check, u = c.unique, out = $("#reOut");
+  const byCat = {};
+  for (const l of u.locations || []) (byCat[l.category] = byCat[l.category] || []).push(l);
+  const det = (title, ...kids) => el("details", { class: "redet" }, el("summary", {}, title), ...kids);
+  out.replaceChildren(
+    el("div", { class: "note" }, `${u.all ? "Your files" : "Only on this computer"}: ${int(u.files)} files, ${size(u.bytes)} · ${size(u.skipped)} of caches left out` +
+      (u.all ? "" : ` · ${size(u.elsewhere)} that other drives already have`) + ` · home folder catalog from ${ago(u.scanned)}`),
+    det("Good to know before reinstalling", el("ul", {}, (u.education || []).map(t => el("li", {}, t)))),
+    det(`Where programs keep your data (${(u.locations || []).length} found – included)`, ...Object.keys(byCat).map(cat => el("div", { class: "recat" }, el("b", {}, c.categories[cat] || cat),
+      el("ul", {}, byCat[cat].map(l => el("li", {}, l.outside ? el("span", { class: "tag warn" }, "copy by hand") : el("span", { class: "tag ok" }, size(l.bytes)), " ", el("b", {}, l.name), " – ", l.paths.join(", "),
+        l.advice ? el("div", { class: "hint" }, l.advice) : "")))))),
+    det("App data folders – other programs may keep data here", ...(u.appData || []).filter(a => (a.folders || []).length).map(a => el("div", { class: "recat" }, el("b", {}, "~/" + a.path), el("span", { class: "hint" }, " – " + a.note),
+      el("table", { class: "list" }, el("tbody", {}, a.folders.slice(0, 25).map(f => el("tr", {}, el("td", {}, f.name), el("td", { class: "num" }, int(f.files) + " files"), el("td", { class: "num" }, size(f.bytes)))))))),
+    (u.dotFiles || []).length ? det("Settings files (dotfiles)", el("div", {}, u.dotFiles.map(d => d.name).join("  "))) : "",
+    det("What is saved, by folder", el("table", { class: "list" }, el("tbody", {}, (u.groups || []).slice(0, 30).map(g => el("tr", {}, el("td", {}, g.folder), el("td", { class: "num" }, int(g.files) + " files"), el("td", { class: "num" }, size(g.bytes)))))))));
 }
 async function runReBackup() {
-  const R = S.prot.re, out = $("#reOut");
-  const pw = $("#rePw").value, pw2 = $("#rePw2").value, remote = (R.remote || "").trim();
-  if (!R.to.drive && !remote) return toast("Choose a drive, or an rclone remote, for the backup");
-  if (remote && !pw) return toast("An online backup needs a password");
-  if (pw !== pw2) return toast("The two passwords differ");
-  if (pw && pw.length < 8) return toast("Use a password of at least 8 characters");
-  if (pw && !confirm("Keep this password somewhere safe – not only on this computer. Without it the backup can't be opened.")) return;
+  const R = S.re, out = $("#reBk"), remote = (R.remote || "").trim();
+  const enc = R.format === "kartbak" || !!remote;
+  const pw = enc ? $("#rePw").value : "", pw2 = enc ? $("#rePw2").value : "";
+  if (!R.to.drive && !remote) return toast("Choose a drive, or an rclone remote");
+  if (enc && pw.length < 8) return toast("Use a password of at least 8 characters");
+  if (enc && pw !== pw2) return toast("The two passwords differ");
+  if (enc && !confirm("Keep this password somewhere safe – not only on this computer. Without it the backup can't be opened.")) return;
   out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
   try {
-    const r = await api("/api/protect/reinstall/backup", { drive: R.to.drive || "", folder: R.to.folder || "", password: pw, remote });
-    $("#rePw").value = ""; $("#rePw2").value = "";
-    if (r.file) {
-      R.dir = r.uploaded ? "" : r.file;
-      out.replaceChildren(el("div", { class: r.failed ? "note warn" : "note" }, `✔ ${r.files} files (${size(r.bytes)}) encrypted` +
-        (r.uploaded ? ` and uploaded to ${r.uploaded}.` : ` into ${r.file}.`) + " The checklist and program list are inside."));
-      return;
-    }
-    R.dir = r.folder;
-    out.replaceChildren(el("div", { class: r.failed ? "note warn" : "note" }, `✔ ${r.copied} files copied (${size(r.bytes)}), ${r.present} already there, ${r.failed} failed → ${r.folder}. Read CHECKLIST.txt there before you reinstall.`),
+    const r = await api("/api/protect/reinstall/backup", { drive: R.to.drive || "", folder: R.to.folder || "", password: pw, remote, format: remote && R.format === "folder" ? "kartbak" : R.format, all: R.all });
+    if (enc) { $("#rePw").value = ""; $("#rePw2").value = ""; }
+    const where = r.uploaded || r.file || r.folder;
+    out.replaceChildren(el("div", { class: r.failed ? "note warn" : "note" }, `✔ ${int(r.files || r.copied || 0)} files saved` + (r.bytes ? ` (${size(r.bytes)})` : "") + ` → ${where}` + (r.failed ? ` · ${r.failed} failed` : "") + ". The checklist and program list are inside."),
+      (r.errors || []).length ? el("pre", { class: "diff" }, r.errors.slice(0, 50).map(x => el("div", { class: "del" }, x))) : "");
+    if (!r.uploaded) { R.ex = { path: r.file || r.folder }; }
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+
+// ---------- backup explorer ----------
+function renderExplorer() {
+  const X = S.re.ex || (S.re.ex = {});
+  const box = el("div", { class: "group form orgform", id: "explorer" }, el("div", { class: "h" }, el("span", {}, "Backup explorer – look inside and restore")),
+    el("div", { class: "hint" }, "Open any backup made here – a plain folder, .tar, .tar.gz, .tar.zst, .tar.bz2 or encrypted .kartbak – browse it, and restore what you tick into your home folder (or another folder). Files already there are left alone; every file is checked."),
+    el("div", { class: "grid2" },
+      el("div", {}, el("label", {}, "Backup folder or file"), el("input", { type: "text", value: X.path || "", placeholder: "folder with manifest.json, or a .kartbak / .tar.gz … file", oninput: e => { X.path = e.target.value; } })),
+      el("div", {}, el("label", {}, "Password (encrypted backups)"), el("input", { type: "password", id: "exPw", autocomplete: "off" }))),
+    el("div", { class: "btns" }, el("button", { class: "primary", onclick: openBackup }, "Open")), el("div", { id: "exOut" }));
+  setTimeout(drawExplorer, 0);
+  return box;
+}
+async function openBackup() {
+  const X = S.re.ex, out = $("#exOut");
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try {
+    const pw = $("#exPw").value;
+    const r = await api("/api/backup/inspect", { path: X.path || "", password: pw });
+    if (r.needPassword) { out.replaceChildren(el("div", { class: "note warn" }, "This backup is encrypted: type its password and press Open.")); return; }
+    X.info = r; X.pw = pw; X.dir = ""; X.sel = new Set(); drawExplorer();
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+function drawExplorer() {
+  const X = S.re.ex, out = $("#exOut");
+  if (!out || !X || !X.info) return;
+  const info = X.info, dir = X.dir || "";
+  const items = new Map();
+  for (const f of info.files) {
+    if (dir && !f.path.startsWith(dir + "/")) continue;
+    const rest = dir ? f.path.slice(dir.length + 1) : f.path;
+    const name = rest.split("/")[0], isDir = rest.includes("/");
+    const key = (dir ? dir + "/" : "") + name;
+    const it = items.get(key) || { name, key, isDir, files: 0, bytes: 0, edited: false };
+    it.files++; it.bytes += f.size; it.edited = it.edited || f.edited; it.isDir = it.isDir || isDir;
+    items.set(key, it);
+  }
+  const rows = [...items.values()].sort((a, b) => (b.isDir - a.isDir) || a.name.localeCompare(b.name));
+  const crumbs = el("div", { class: "crumbs" }, el("a", { onclick: () => { X.dir = ""; drawExplorer(); } }, "backup"),
+    ...dir.split("/").filter(Boolean).map((p, i, arr) => el("a", { onclick: () => { X.dir = arr.slice(0, i + 1).join("/"); drawExplorer(); } }, " / " + p)));
+  const t = el("table", { class: "list" }, el("tbody", {}, rows.map(it => {
+    const cb = el("input", { type: "checkbox", onchange: e => { e.target.checked ? X.sel.add(it.key) : X.sel.delete(it.key); drawExplorer(); } }); cb.checked = X.sel.has(it.key);
+    return el("tr", {}, el("td", { style: "width:24px" }, cb),
+      el("td", { class: it.isDir ? "folder" : "", onclick: () => { if (it.isDir) { X.dir = it.key; drawExplorer(); } } }, it.isDir ? "📁 " + it.name + "/" : it.name,
+        it.edited ? el("span", { class: "tag warn", style: "margin-left:8px" }, "changed since the backup") : ""),
+      el("td", { class: "num" }, it.isDir ? int(it.files) + " files" : ""), el("td", { class: "num" }, size(it.bytes)));
+  })));
+  const acc = el("input", { type: "checkbox", id: "exAccept" });
+  out.replaceChildren(
+    el("div", { class: "note" }, `${info.format} backup of ${info.host || "?"} (${info.oldHome || "?"}) made ${datetime(Math.floor(new Date(info.made).getTime() / 1000))} · ${int(info.files.length)} files, ${size(info.bytes)}`),
+    crumbs, t,
+    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Restore into (empty = your home folder)"), el("input", { type: "text", id: "exTo", placeholder: "~ (your home folder)" })),
+      el("div", {}, el("label", { class: "check" }, acc, el("span", {}, "Also restore copies changed since the backup (you edited them on purpose)")))),
+    el("div", { class: "btns" },
+      el("button", { class: "primary", onclick: () => restoreFromExplorer(false) }, X.sel.size ? `Restore ${X.sel.size} selected` : "Restore everything"),
+      info.checklist ? el("button", { onclick: () => showLines("Checklist from the backup", info.checklist.split("\n"), "") }, "Checklist") : "",
+      info.programs ? el("button", { onclick: () => showLines("Programs that were installed", info.programs.split("\n"), "") }, "Program list") : ""),
+    el("div", { id: "exRes" }));
+}
+async function restoreFromExplorer() {
+  const X = S.re.ex, out = $("#exRes");
+  const only = [...X.sel];
+  if (!confirm((only.length ? `Restore ${only.length} selected items` : "Restore everything") + "? Files already there are left alone.")) return;
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try {
+    const r = await api("/api/protect/reinstall/restore", { dir: X.path, password: X.pw || "", only, to: $("#exTo").value, acceptEdited: $("#exAccept").checked });
+    out.replaceChildren(el("div", { class: r.failed ? "note warn" : "note" }, `✔ ${r.restored} restored, ${r.present} already there, ${r.kept} left alone (a different file was there), ${r.failed} failed` +
+      (r.edited && !$("#exAccept").checked ? ` · ${r.edited} changed since the backup – tick the box above to restore them anyway` : "")),
       (r.errors || []).length ? el("pre", { class: "diff" }, r.errors.slice(0, 50).map(x => el("div", { class: "del" }, x))) : "");
   } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
 }
-async function runReRestore() {
-  const R = S.prot.re, out = $("#reOut2");
-  if (!confirm("Copy the backup into your home folder? Files that are already there are left alone.")) return;
+async function imageAct(action) {
+  const R = S.re, out = $("#imgOut");
   out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
   try {
-    const r = await api("/api/protect/reinstall/restore", { dir: R.dir || "", password: $("#reRestorePw").value });
-    $("#reRestorePw").value = "";
-    out.replaceChildren(el("div", { class: "note" }, `✔ ${r.restored} restored, ${r.present} already there, ${r.kept} left alone (a different file was there), ${r.failed} failed.`));
+    const r = await api("/api/image", { action, path: R.image || "", device: R.mounted ? R.mounted.device : "" });
+    if (action === "unpack") { R.image = r.image; toast("Unpacked: " + r.image); renderReinstall(); return; }
+    if (action === "unmount") { R.mounted = null; R.imgHtml = null; toast("Image closed"); renderReinstall(); return; }
+    if (action === "mount") R.mounted = r.mounted;
+    const homes = r.homes || [];
+    R.imgHtml = () => [
+      R.mounted ? el("div", { class: "note" }, `Opened read-only as ${R.mounted.device}: ${R.mounted.volumes.join(", ")} – it is listed under “Connected, not added” too.`) : "",
+      homes.length ? el("div", {}, homes.map(h => el("div", { class: "home-found" },
+        el("div", {}, el("b", {}, h.user), el("span", { class: "hint" }, " · " + ({ windows: "Windows", darwin: "Mac", linux: "Linux" }[h.os] || h.os) + " user folder")),
+        el("div", { class: "hint", style: "overflow-wrap:anywhere" }, h.path),
+        el("div", { class: "btns" }, el("button", { onclick: () => importHome(h.path, true) }, "What would be copied?"), el("button", { class: "primary", onclick: () => importHome(h.path, false) }, "Copy into my home folder"))))) :
+        el("div", { class: "hint" }, "No user folders found (expected Users/<name> or home/<name>). You can also type a user folder above and press Find user folders… or browse the drive."),
+      el("div", { id: "impOut" })];
+    out.replaceChildren(...R.imgHtml());
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+async function importHome(path, dry) {
+  const out = $("#impOut");
+  if (!dry && !confirm("Copy what is missing from " + path + " into your home folder? Nothing is overwritten.")) return;
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try {
+    const r = await api("/api/image", { action: "import", path, dry });
+    out.replaceChildren(el("div", { class: "note" }, `${int(r.copied)} files ${dry ? "would be copied" : "copied"} (${size(r.bytes)}), ${int(r.present)} already there, ${int(r.kept)} left alone, ${size(r.skipped)} of caches left out, ${int(r.failed)} failed.`));
   } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
 }
 

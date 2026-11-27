@@ -80,8 +80,13 @@ Protect:
                                copy a memory card to two drives, checked with SHA-256
   kart backups                 folders of photos that exist on only one drive
   kart health                  full, failing (SMART) or long-unplugged drives
-  kart reinstall check|backup --to <drive>:<folder>|restore <folder>
-                               what is only on this computer; back it up; put it back
+  kart reinstall check [--all]  what to save before reinstalling: your files, app data, browser
+                               profiles, dotfiles – and what not to save
+  kart reinstall backup --to <drive>:<folder> [--format folder|tar|tar.gz|tar.zst|tar.bz2|kartbak]
+                       --rclone <remote>:<path>   (online, encrypted)
+  kart reinstall restore <backup> [--only Documents,.ssh] [--to <folder>] [--accept-edited]
+  kart backup ls <backup> [folder]    look inside a backup (any format) · kart backup show <backup>
+  kart image mount|unmount|unpack|homes|import   disk images (.img .dd) and old disks
 
 Understand (on this computer only):
   kart understand [--ai]       tag photos by colour and light; --ai: describe them with a local
@@ -237,6 +242,10 @@ func run(args []string) error {
 		return cmdHealth(st, rest)
 	case "reinstall":
 		return cmdReinstall(st, rest)
+	case "backup", "backups-ls":
+		return cmdBackup(st, rest)
+	case "image":
+		return cmdImage(st, rest)
 	case "understand", "describe":
 		return cmdUnderstand(st, rest)
 	case "words", "tags":

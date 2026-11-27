@@ -282,6 +282,8 @@ func (s *server) routes() http.Handler {
 		"GET /api/protect/reinstall":          s.handleReinstallCheck,
 		"POST /api/protect/reinstall/backup":  s.handleReinstallBackup,
 		"POST /api/protect/reinstall/restore": s.handleReinstallRestore,
+		"POST /api/backup/inspect":            s.handleBackupInspect,
+		"POST /api/image":                     s.handleImage,
 		"GET /api/understand":                 s.handleUnderstandInfo,
 		"POST /api/understand":                s.handleUnderstand,
 		"POST /api/desktop-index":             s.handleDesktopIndex,

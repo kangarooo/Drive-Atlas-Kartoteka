@@ -133,7 +133,7 @@ func (s *server) handleOffload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"report": rep, "safe": safe, "problems": problems})
 }
 
-func (s *server) homeUnique() (protect.Unique, error) {
+func (s *server) homeUnique(all bool) (protect.Unique, error) {
 	home, err := drives.HomeDir()
 	if err != nil {
 		return protect.Unique{}, err
@@ -142,31 +142,45 @@ func (s *server) homeUnique() (protect.Unique, error) {
 	if !ok {
 		return protect.Unique{}, errors.New("your home folder isn't catalogued yet: add “This computer – home folder” first")
 	}
-	return protect.OnlyHere(s.store, hd)
+	return protect.Select(s.store, hd, protect.SelectOptions{All: all})
 }
 
 func (s *server) handleReinstallCheck(w http.ResponseWriter, r *http.Request) {
-	u, err := s.homeUnique()
+	u, err := s.homeUnique(r.URL.Query().Get("all") == "1")
 	if err != nil {
 		fail(w, 409, err.Error())
 		return
 	}
-	writeJSON(w, u)
+	cats := map[string]string{}
+	for _, c := range protect.Categories {
+		cats[c.ID] = c.Name
+	}
+	writeJSON(w, map[string]any{"unique": u, "categories": cats, "formats": protect.Formats})
 }
 
 func (s *server) handleReinstallBackup(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Drive, Folder, Password, Remote string }
+	var req struct {
+		Drive, Folder, Password, Remote, Format string
+		All                                     bool
+	}
 	if err := readJSON(r, &req); err != nil {
 		fail(w, 400, "bad request")
 		return
 	}
-	u, err := s.homeUnique()
+	u, err := s.homeUnique(req.All)
 	if err != nil {
 		fail(w, 409, err.Error())
 		return
 	}
-	if req.Remote != "" || req.Password != "" {
-		s.reinstallEncrypted(w, u, req.Drive, req.Folder, req.Password, req.Remote)
+	if req.Format == "" || req.Format == protect.FormatFolder {
+		if req.Remote != "" || req.Password != "" {
+			req.Format = protect.FormatVault
+		} else {
+			req.Format = protect.FormatFolder
+		}
+	}
+	if req.Format != protect.FormatFolder {
+		s.reinstallArchive(w, u, req.Drive, req.Folder, req.Password, req.Remote, req.Format)
 		return
 	}
 	if req.Drive == u.DriveID {
@@ -187,8 +201,8 @@ func (s *server) handleReinstallBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, res)
 }
 
-func (s *server) reinstallEncrypted(w http.ResponseWriter, u protect.Unique, drive, folder, password, remote string) {
-	if len(password) < 8 {
+func (s *server) reinstallArchive(w http.ResponseWriter, u protect.Unique, drive, folder, password, remote, format string) {
+	if format == protect.FormatVault && len(password) < 8 {
 		fail(w, 400, "use a password of at least 8 characters")
 		return
 	}
@@ -216,7 +230,7 @@ func (s *server) reinstallEncrypted(w http.ResponseWriter, u protect.Unique, dri
 		}
 		dir = filepath.Join(cache, "drive-atlas", "outgoing")
 	}
-	res, err := protect.BackupEncrypted(u, dir, password, nil)
+	res, err := protect.BackupArchive(u, dir, format, password, nil)
 	if err != nil {
 		fail(w, 422, err.Error())
 		return
@@ -235,7 +249,11 @@ func (s *server) reinstallEncrypted(w http.ResponseWriter, u protect.Unique, dri
 }
 
 func (s *server) handleReinstallRestore(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Dir, Password string }
+	var req struct {
+		Dir, Password, To string
+		Only              []string
+		AcceptEdited      bool
+	}
 	if err := readJSON(r, &req); err != nil {
 		fail(w, 400, "bad request")
 		return
@@ -250,15 +268,97 @@ func (s *server) handleReinstallRestore(w http.ResponseWriter, r *http.Request) 
 		fail(w, 500, err.Error())
 		return
 	}
-	var res protect.RestoreResult
-	if strings.HasSuffix(strings.ToLower(dir), ".kartbak") {
-		res, err = protect.RestoreEncrypted(dir, home, req.Password, nil)
-	} else {
-		res, err = protect.Restore(dir, home, nil)
+	opt := protect.RestoreOptions{Password: req.Password, Only: req.Only, AcceptEdited: req.AcceptEdited}
+	if strings.TrimSpace(req.To) != "" {
+		if opt.To, err = drives.ExpandPath(req.To); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
 	}
+	res, err := protect.RestoreAny(dir, home, opt)
 	if err != nil {
 		fail(w, 422, err.Error())
 		return
 	}
 	writeJSON(w, res)
+}
+
+// handleBackupInspect lists what a backup holds, for the backup explorer.
+func (s *server) handleBackupInspect(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Path, Password string }
+	if err := readJSON(r, &req); err != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	p, err := drives.ExpandPath(req.Path)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	info, err := protect.Inspect(p, req.Password)
+	if errors.Is(err, protect.ErrNeedPassword) {
+		writeJSON(w, map[string]any{"needPassword": true})
+		return
+	}
+	if err != nil {
+		fail(w, 422, err.Error())
+		return
+	}
+	writeJSON(w, info)
+}
+
+func (s *server) handleImage(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action, Path, Device string
+		Only                 []string
+		Dry                  bool
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	p, _ := drives.ExpandPath(req.Path)
+	switch req.Action {
+	case "mount":
+		m, err := protect.MountImage(p)
+		if err != nil {
+			fail(w, 422, err.Error())
+			return
+		}
+		var homes []protect.OldHome
+		for _, v := range m.Volumes {
+			homes = append(homes, protect.FindHomes(v)...)
+		}
+		s.refresh(true)
+		writeJSON(w, map[string]any{"mounted": m, "homes": homes})
+	case "unmount":
+		if err := protect.UnmountImage(protect.Mounted{Device: req.Device, Image: p}); err != nil {
+			fail(w, 422, err.Error())
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	case "unpack":
+		out, err := protect.Unpack(p, filepath.Dir(p))
+		if err != nil {
+			fail(w, 422, err.Error())
+			return
+		}
+		writeJSON(w, map[string]string{"image": out})
+	case "homes":
+		writeJSON(w, map[string]any{"homes": protect.FindHomes(p)})
+	case "import":
+		home, err := drives.HomeDir()
+		if err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+		res, err := protect.ImportHome(p, home, req.Only, req.Dry, nil)
+		if err != nil {
+			fail(w, 422, err.Error())
+			return
+		}
+		writeJSON(w, res)
+	default:
+		fail(w, 400, "unknown action")
+	}
 }

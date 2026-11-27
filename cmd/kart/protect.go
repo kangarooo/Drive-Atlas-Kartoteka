@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
@@ -13,7 +12,6 @@ import (
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/format"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/protect"
-	"github.com/kangarooo/drive-atlas-kartoteka/internal/publish"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/term"
 )
 
@@ -198,135 +196,6 @@ func cmdHealth(st *catalog.Store, args []string) error {
 	return nil
 }
 
-func cmdReinstall(st *catalog.Store, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: kart reinstall check · kart reinstall backup --to <drive>:<folder> · kart reinstall restore <backup folder>")
-	}
-	home, err := drives.HomeDir()
-	if err != nil {
-		return err
-	}
-	switch args[0] {
-	case "restore":
-		if len(args) != 2 {
-			return errors.New("usage: kart reinstall restore <backup folder (with manifest.json) or .kartbak file>")
-		}
-		dir, err := drives.ExpandPath(args[1])
-		if err != nil {
-			return err
-		}
-		tty := term.IsTerminal()
-		var res protect.RestoreResult
-		if strings.HasSuffix(strings.ToLower(dir), ".kartbak") {
-			pw, err := backupPassword(false)
-			if err != nil {
-				return err
-			}
-			res, err = protect.RestoreEncrypted(dir, home, pw, progressLine(tty))
-			if tty {
-				fmt.Fprint(os.Stderr, "\r\x1b[K")
-			}
-			if err != nil {
-				return err
-			}
-			for _, e := range res.Errors {
-				fmt.Println("  ✗ " + e)
-			}
-			fmt.Printf("✔ %d restored, %d already there, %d left alone (a different file was there), %d failed\n", res.Restored, res.Present, res.Kept, res.Failed)
-			fmt.Println("The checklist and program list are in your home folder as \"Drive Atlas restore – …\".")
-			return nil
-		}
-		res, err = protect.Restore(dir, home, progressLine(tty))
-		if tty {
-			fmt.Fprint(os.Stderr, "\r\x1b[K")
-		}
-		if err != nil {
-			return err
-		}
-		for _, e := range res.Errors {
-			fmt.Println("  ✗ " + e)
-		}
-		fmt.Printf("✔ %d restored, %d already there, %d left alone (a different file was there), %d failed\n", res.Restored, res.Present, res.Kept, res.Failed)
-		fmt.Println("See CHECKLIST.txt and INSTALLED-PROGRAMS.txt in the backup folder for what to set up by hand.")
-		return nil
-	case "check", "backup":
-	default:
-		return fmt.Errorf("unknown step %q: check, backup or restore", args[0])
-	}
-	hd, ok := protect.HomeEntry(st, home)
-	if !ok {
-		return errors.New("your home folder isn't catalogued yet: run  kart add ~  first (this takes a while once)")
-	}
-	u, err := protect.OnlyHere(st, hd)
-	if err != nil {
-		return err
-	}
-	if args[0] == "check" {
-		fmt.Printf("Only on this computer (no other catalogued drive has them): %d files, %s\n", u.Files, format.Size(u.Bytes))
-		fmt.Printf("Left out as rebuildable (caches, downloads of tools…): %s · catalog of the home folder from %s\n\n", format.Size(u.Skipped), format.Ago(u.Scanned))
-		for i, g := range u.Groups {
-			if i >= 20 {
-				fmt.Printf("  … %d more folders\n", len(u.Groups)-i)
-				break
-			}
-			fmt.Printf("  %-36s %6d files  %s\n", format.Fit(g.Folder, 36), g.Files, format.Size(g.Bytes))
-		}
-		fmt.Println("\nAlso check:")
-		for _, p := range u.Places {
-			if p.Found {
-				fmt.Printf("  [ ] %s (~/%s)%s\n", p.Name, p.Path, map[bool]string{true: " – " + p.Advice, false: ""}[p.Advice != ""])
-			}
-		}
-		for _, k := range u.KeyFiles {
-			fmt.Printf("  [ ] key file ~/%s\n", k)
-		}
-		fmt.Println("\nBack it up:  kart reinstall backup --to <drive>:<folder>   (rescan first: kart scan " + fmt.Sprintf("%q", hd.Label) + ")")
-		return nil
-	}
-	fs := flag.NewFlagSet("reinstall backup", flag.ContinueOnError)
-	to := fs.String("to", "", "where: <drive>:<folder> on another drive")
-	encrypt := fs.Bool("encrypt", false, "one encrypted file (password) instead of plain copies")
-	remote := fs.String("rclone", "", "encrypt and upload to online storage, e.g. b2:backups (rclone remote)")
-	if _, err := parseFlags(fs, args[1:]); err != nil {
-		return err
-	}
-	if *to == "" && *remote == "" {
-		return errors.New("usage: kart reinstall backup --to <drive>:<folder> [--encrypt]   ·   kart reinstall backup --rclone <remote>:<path>")
-	}
-	if *encrypt || *remote != "" {
-		return reinstallEncrypted(st, u, hd.ID, *to, *remote)
-	}
-	roots, err := ops.ConnectedRoots(st)
-	if err != nil {
-		return err
-	}
-	t, err := targetOf(st, roots, *to)
-	if err != nil {
-		return err
-	}
-	if t.DriveID == hd.ID {
-		return errors.New("choose another drive: a backup on the computer's own disk is lost with the reinstall")
-	}
-	tty := term.IsTerminal()
-	res, err := protect.BackupUnique(st, u, t, progressLine(tty))
-	if tty {
-		fmt.Fprint(os.Stderr, "\r\x1b[K")
-	}
-	if err != nil {
-		return err
-	}
-	for i, e := range res.Errors {
-		if i >= 20 {
-			fmt.Printf("  … %d more\n", len(res.Errors)-i)
-			break
-		}
-		fmt.Println("  ✗ " + e)
-	}
-	fmt.Printf("✔ %d files copied (%s), %d already there, %d failed → %s\n", res.Copied, format.Size(res.Bytes), res.Present, res.Failed, res.Folder)
-	fmt.Println("Read CHECKLIST.txt there before you reinstall. Restore with:  kart reinstall restore \"" + res.Folder + "\"")
-	return nil
-}
-
 // backupPassword gets the backup password from $KART_BACKUP_PASSWORD or
 // asks for it (twice when making a backup).
 func backupPassword(confirm bool) (string, error) {
@@ -348,62 +217,4 @@ func backupPassword(confirm bool) (string, error) {
 		fmt.Println(color("Keep this password somewhere safe (not only on this computer): without it the backup can't be opened.", "\x1b[33m"))
 	}
 	return pw, nil
-}
-
-// reinstallEncrypted writes an encrypted backup to a drive or, with an rclone
-// remote, to a local cache first and then uploads it.
-func reinstallEncrypted(st *catalog.Store, u protect.Unique, homeID, to, remote string) error {
-	var dir string
-	if to != "" {
-		roots, err := ops.ConnectedRoots(st)
-		if err != nil {
-			return err
-		}
-		t, err := targetOf(st, roots, to)
-		if err != nil {
-			return err
-		}
-		if t.DriveID == homeID && remote == "" {
-			return errors.New("choose another drive: a backup on the computer's own disk is lost with the reinstall")
-		}
-		dir = filepath.Join(t.Root, filepath.FromSlash(t.Folder))
-	} else {
-		if _, ok := publish.RcloneAvailable(); !ok {
-			return errors.New("rclone is not installed: get it from https://rclone.org/downloads/ and run `rclone config` once")
-		}
-		cache, err := os.UserCacheDir()
-		if err != nil {
-			return err
-		}
-		dir = filepath.Join(cache, "drive-atlas", "outgoing")
-	}
-	pw, err := backupPassword(true)
-	if err != nil {
-		return err
-	}
-	tty := term.IsTerminal()
-	res, err := protect.BackupEncrypted(u, dir, pw, progressLine(tty))
-	if tty {
-		fmt.Fprint(os.Stderr, "\r\x1b[K")
-	}
-	if err != nil {
-		return err
-	}
-	for _, e := range res.Errors {
-		fmt.Println("  ✗ " + e)
-	}
-	fmt.Printf("✔ %d files (%s) encrypted into %s · %d failed\n", res.Files, format.Size(res.Bytes), res.File, res.Failed)
-	if remote == "" {
-		fmt.Println("Restore after reinstalling:  kart reinstall restore \"" + res.File + "\"")
-		return nil
-	}
-	fmt.Println("Uploading with rclone to " + remote + " …")
-	if err := publish.Rclone(res.File, remote, os.Stdout); err != nil {
-		return fmt.Errorf("upload failed (the encrypted file is still at %s): %w", res.File, err)
-	}
-	if to == "" {
-		_ = os.Remove(res.File)
-	}
-	fmt.Println("✔ Uploaded. After reinstalling, download it (rclone copy " + remote + "/" + filepath.Base(res.File) + " .) and run: kart reinstall restore <file>")
-	return nil
 }

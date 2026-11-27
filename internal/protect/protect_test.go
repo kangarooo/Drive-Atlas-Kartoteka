@@ -1,6 +1,12 @@
 package protect
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/vault"
 )
 
 func write(t *testing.T, p, body string) {
@@ -154,8 +161,8 @@ func TestReinstallBackupAndRestore(t *testing.T) {
 		t.Fatalf("%+v", u)
 	}
 	ssh := false
-	for _, p := range u.Places {
-		ssh = ssh || (p.Path == ".ssh" && p.Found)
+	for _, l := range u.Locations {
+		ssh = ssh || l.Name == "SSH keys"
 	}
 	if !ssh {
 		t.Fatal("SSH keys not noticed")
@@ -237,5 +244,237 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	left, _ := filepath.Glob(filepath.Join(empty, "*", "*.kart-part"))
 	if len(left) != 0 {
 		t.Fatalf("partial files left: %v", left)
+	}
+}
+
+func TestKnowledgeBaseWindows(t *testing.T) {
+	st, _ := catalog.Open(t.TempDir())
+	_ = st.PutDrive(catalog.Drive{ID: "h", Label: "PC", Folder: "C:/Users/anna"})
+	_ = st.PutDrive(catalog.Drive{ID: "x", Label: "Backup"})
+	_ = st.SaveEntries("h", []catalog.Entry{
+		{Path: "Documents/Adobe/Premiere Pro/24.0/Profile-anna/Win/Keyboard Shortcuts/mine.kys", Size: 100},
+		{Path: "AppData/Local/Packages/Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe/LocalState/plum.sqlite", Size: 200},
+		{Path: "AppData/Local/Packages/SomeGame_123/LocalCache/big.bin", Size: 9000},
+		{Path: "AppData/Local/Google/Chrome/User Data/Default/Bookmarks", Size: 50},
+		{Path: "AppData/Local/Google/Chrome/User Data/Default/Cache/Cache_Data/f_0001", Size: 7000},
+		{Path: "AppData/Roaming/obs-studio/basic/scenes/Untitled.json", Size: 30},
+		{Path: "Documents/report.docx", Size: 10},
+		{Path: "Pictures/old.jpg", Size: 77},
+	})
+	_ = st.SaveEntries("x", []catalog.Entry{{Path: "Old/old.jpg", Size: 77}})
+	d, _ := st.Drive("h")
+	u, err := Select(st, d, SelectOptions{GOOS: "windows"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, p := range u.Paths {
+		have[p] = true
+	}
+	if !have["AppData/Local/Packages/Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe/LocalState/plum.sqlite"] {
+		t.Error("Sticky Notes must be kept although AppData/Local/Packages is skipped")
+	}
+	if have["AppData/Local/Packages/SomeGame_123/LocalCache/big.bin"] || have["AppData/Local/Google/Chrome/User Data/Default/Cache/Cache_Data/f_0001"] {
+		t.Error("caches must be left out")
+	}
+	if !have["AppData/Local/Google/Chrome/User Data/Default/Bookmarks"] || have["Pictures/old.jpg"] {
+		t.Errorf("selection: %v", u.Paths)
+	}
+	names := map[string]bool{}
+	for _, l := range u.Locations {
+		names[l.Name] = true
+	}
+	for _, want := range []string{"Adobe Premiere Pro (per version)", "Sticky Notes", "Google Chrome profile", "OBS Studio scenes"} {
+		if !names[want] {
+			t.Errorf("missing location %q in %v", want, names)
+		}
+	}
+	if len(u.AppData) != 3 || u.AppData[0].Path != "AppData/Roaming" || len(u.Education) == 0 {
+		t.Fatalf("appdata %+v", u.AppData)
+	}
+	all, _ := Select(st, d, SelectOptions{GOOS: "windows", All: true})
+	if all.Files != u.Files+1 {
+		t.Fatalf("all files: %d vs %d", all.Files, u.Files)
+	}
+}
+
+func TestDotFiles(t *testing.T) {
+	ds := DotFiles([]string{".bashrc", ".config/fish/config.fish", ".config/Code/User/settings.json", ".cache/x", "Documents/a"}, []int64{1, 2, 3, 4, 5})
+	if len(ds) != 2 || ds[0].Name != ".bashrc" || ds[1].Name != ".config" || ds[1].Files != 2 {
+		t.Fatalf("%+v", ds)
+	}
+}
+
+func TestAllFormats(t *testing.T) {
+	home := t.TempDir()
+	write(t, filepath.Join(home, "Documents/a.txt"), strings.Repeat("alpha ", 1000))
+	write(t, filepath.Join(home, "Pictures/2024/b.jpg"), "beta")
+	write(t, filepath.Join(home, ".config/app/c.conf"), "gamma")
+	u := Unique{Folder: home, Paths: []string{"Documents/a.txt", "Pictures/2024/b.jpg", ".config/app/c.conf"}}
+	for _, f := range []string{FormatTar, FormatGzip, FormatBzip2, FormatZstd, FormatVault} {
+		pw := ""
+		if f == FormatVault {
+			pw = "format password"
+		}
+		res, err := BackupArchive(u, t.TempDir(), f, pw, nil)
+		if err != nil {
+			if strings.Contains(err.Error(), "isn't installed") {
+				t.Logf("%s skipped: %v", f, err)
+				continue
+			}
+			t.Fatalf("%s: %v", f, err)
+		}
+		if !strings.HasSuffix(res.File, "."+f) || res.Files != 3 {
+			t.Fatalf("%s: %+v", f, res)
+		}
+		info, err := Inspect(res.File, pw)
+		if err != nil || len(info.Files) != 3 || info.Checklist == "" || info.OldHome != home {
+			t.Fatalf("%s inspect: %+v %v", f, info, err)
+		}
+		// Only the Pictures folder, into a new place.
+		dst := t.TempDir()
+		rr, err := RestoreAny(res.File, "", RestoreOptions{Password: pw, Only: []string{"Pictures"}, To: dst})
+		if err != nil || rr.Restored != 1 {
+			t.Fatalf("%s restore: %+v %v", f, rr, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dst, "Pictures/2024/b.jpg")); string(b) != "beta" {
+			t.Fatalf("%s: wrong content", f)
+		}
+		if _, err := os.Stat(filepath.Join(dst, "Documents/a.txt")); err == nil {
+			t.Fatalf("%s: restored more than asked", f)
+		}
+	}
+	if _, err := Inspect(func() string {
+		r, _ := BackupArchive(u, t.TempDir(), FormatVault, "x password", nil)
+		return r.File
+	}(), ""); !errors.Is(err, ErrNeedPassword) {
+		t.Fatalf("no password: %v", err)
+	}
+}
+
+func TestEditedPlainFolder(t *testing.T) {
+	st, _ := catalog.Open(t.TempDir())
+	home := t.TempDir()
+	write(t, filepath.Join(home, "notes.txt"), "original")
+	write(t, filepath.Join(home, "other.txt"), "other")
+	_ = st.PutDrive(catalog.Drive{ID: "x", Label: "Backup"})
+	u := Unique{Folder: home, Paths: []string{"notes.txt", "other.txt"}}
+	res, err := BackupUnique(st, u, Target{DriveID: "x", Root: t.TempDir(), Folder: "B"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Someone opened the backup and fixed a typo in it.
+	write(t, filepath.Join(res.Folder, "home/notes.txt"), "original, edited in the backup")
+	info, _ := Inspect(res.Folder, "")
+	edited := 0
+	for _, f := range info.Files {
+		if f.Edited {
+			edited++
+		}
+	}
+	if edited != 1 {
+		t.Fatalf("edited not shown: %+v", info.Files)
+	}
+	dst := t.TempDir()
+	rr, _ := RestoreAny(res.Folder, dst, RestoreOptions{})
+	if rr.Restored != 1 || rr.Edited != 1 || rr.Failed != 1 {
+		t.Fatalf("without accepting: %+v", rr)
+	}
+	rr, _ = RestoreAny(res.Folder, dst, RestoreOptions{AcceptEdited: true})
+	if rr.Restored != 1 || rr.Present != 1 {
+		t.Fatalf("accepting: %+v", rr)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "notes.txt")); string(b) != "original, edited in the backup" {
+		t.Fatal("edited version not restored")
+	}
+}
+
+// Backups made by version 1.1 hold an uncompressed tar inside the encryption.
+func TestReadsVersion11Backups(t *testing.T) {
+	var buf bytes.Buffer
+	vw, _ := vault.NewWriter(&buf, "old password")
+	tw := tar.NewWriter(vw)
+	body := "kept since 1.1"
+	tw.WriteHeader(&tar.Header{Name: "home/x.txt", Mode: 0o644, Size: int64(len(body))})
+	tw.Write([]byte(body))
+	sum := sha256.Sum256([]byte(body))
+	man := `{"made":"2026-11-27T00:00:00Z","host":"old","home":"/home/old","files":{"x.txt":"` + hex.EncodeToString(sum[:]) + `"},"version":1}`
+	tw.WriteHeader(&tar.Header{Name: "manifest.json", Mode: 0o644, Size: int64(len(man))})
+	tw.Write([]byte(man))
+	tw.Close()
+	vw.Close()
+	p := filepath.Join(t.TempDir(), "old.kartbak")
+	os.WriteFile(p, buf.Bytes(), 0o600)
+	dst := t.TempDir()
+	rr, err := RestoreAny(p, dst, RestoreOptions{Password: "old password"})
+	if err != nil || rr.Restored != 1 {
+		t.Fatalf("%+v %v", rr, err)
+	}
+}
+
+func TestImportFromOldDisk(t *testing.T) {
+	vol := t.TempDir() // an old Linux system disk, as mounted
+	write(t, filepath.Join(vol, "etc/hostname"), "old")
+	write(t, filepath.Join(vol, "home/anna/Documents/thesis.txt"), "old thesis")
+	write(t, filepath.Join(vol, "home/anna/.config/obs-studio/scenes.json"), "{}")
+	write(t, filepath.Join(vol, "home/anna/.cache/big/blob"), strings.Repeat("x", 5000))
+	write(t, filepath.Join(vol, "home/anna/Documents/notes.txt"), "old notes")
+	homes := FindHomes(vol)
+	if len(homes) != 1 || homes[0].User != "anna" || homes[0].OS != "linux" {
+		t.Fatalf("%+v", homes)
+	}
+	win := t.TempDir()
+	write(t, filepath.Join(win, "Windows/System32/x.dll"), "")
+	write(t, filepath.Join(win, "Users/Public/x"), "")
+	write(t, filepath.Join(win, "Users/Janis/Documents/a.docx"), "a")
+	if h := FindHomes(win); len(h) != 1 || h[0].User != "Janis" || h[0].OS != "windows" {
+		t.Fatalf("windows homes %+v", h)
+	}
+	newHome := t.TempDir()
+	write(t, filepath.Join(newHome, "Documents/notes.txt"), "new notes")
+	dry, _ := ImportHome(homes[0].Path, newHome, nil, true, nil)
+	if dry.Copied != 2 || dry.Present != 1 {
+		t.Fatalf("dry %+v", dry)
+	}
+	if _, err := os.Stat(filepath.Join(newHome, "Documents/thesis.txt")); err == nil {
+		t.Fatal("dry run copied")
+	}
+	res, err := ImportHome(homes[0].Path, newHome, nil, false, nil)
+	if err != nil || res.Copied != 2 || res.Kept != 1 || res.Skipped != 5000 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(newHome, "Documents/notes.txt")); string(b) != "new notes" {
+		t.Fatal("overwrote a newer file")
+	}
+	only, _ := ImportHome(homes[0].Path, t.TempDir(), []string{".config"}, false, nil)
+	if only.Copied != 1 {
+		t.Fatalf("only %+v", only)
+	}
+}
+
+func TestUnpackImage(t *testing.T) {
+	dir := t.TempDir()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	gz.Write([]byte("raw disk bytes"))
+	gz.Close()
+	src := filepath.Join(dir, "disk.img.gz")
+	os.WriteFile(src, buf.Bytes(), 0o644)
+	out, err := Unpack(src, t.TempDir())
+	if err != nil || filepath.Base(out) != "disk.img" {
+		t.Fatalf("%s %v", out, err)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "raw disk bytes" {
+		t.Fatal("content")
+	}
+	if _, err := MountImage(src); err == nil || !strings.Contains(err.Error(), "unpack") {
+		t.Fatalf("compressed image: %v", err)
+	}
+	cz := t.TempDir()
+	write(t, filepath.Join(cz, "disk"), "sda")
+	write(t, filepath.Join(cz, "parts"), "sda1")
+	write(t, filepath.Join(cz, "sda1.ext4-ptcl-img.gz.aa"), "x")
+	if _, err := MountImage(cz); err == nil || !strings.Contains(err.Error(), "Clonezilla") {
+		t.Fatalf("clonezilla: %v", err)
 	}
 }

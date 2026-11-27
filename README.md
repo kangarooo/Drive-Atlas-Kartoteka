@@ -31,13 +31,13 @@ Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-**Contents:** [What it does](#what-it-does-v110) ·
+**Contents:** [What it does](#what-it-does-v120) ·
 [Install](#install) · [Quick start](#quick-start) ·
 [Search and filters](#search-and-filters) · [Commands](#commands) ·
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v1.1.0)
+## What it does (v1.2.0)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -308,10 +308,12 @@ with rclone). The password is used once and never saved.
 | `kart offload <card> --to <drive>:<folder> --to <other drive>:<folder>` | Copies a memory card (photos, RAW, video, sound, `.xmp`) to two drives at once, into date folders (`--pattern`, default `{date:YYYY}/{date:YYYY-MM-DD}`). Every copy is read back and checked with SHA-256; files already safely there are skipped, so an interrupted offload just runs again; a different file with the same name is never overwritten; the card is never changed. When everything is on both drives it tells you the card can be formatted |
 | `kart backups [--all]` | Folders of photos and videos that exist on only one drive ("only here") or partly, with what one dead disk would take |
 | `kart health` | Drives over 90 % full, unplugged for 9+ months (spin them up yearly), catalogs over a year old, and the disk's own SMART verdict and bad sectors when `smartctl` is installed |
-| `kart reinstall check` | What only this computer has (files in your catalogued home folder that no other drive holds; caches left out), plus SSH/GPG keys, mail, browser profiles, password databases |
-| `kart reinstall backup --to <drive>:<folder>` | Copies exactly that to another drive, checked, with `INSTALLED-PROGRAMS.txt`, `CHECKLIST.txt` and a manifest |
-| `… --encrypt` · `kart reinstall backup --rclone <remote>:<path>` | **Encrypted** (1.1): one `.kartbak` file, AES-256-GCM with a key from your password (PBKDF2-SHA256, 600 000 rounds), in authenticated 1 MiB chunks so any change, a cut-off file or a wrong password is detected. On a drive, or uploaded with rclone to S3, Backblaze, Google Drive… – encrypted before it leaves the computer. The password is asked twice (or `$KART_BACKUP_PASSWORD`) and never stored |
-| `kart reinstall restore <folder or .kartbak>` | Puts it back into the new home folder, never overwriting a file that is there; every file is checked against the manifest before it is moved into place, damaged copies are detected |
+| `kart reinstall check [--all]` | What to save before reinstalling, explained: your files that no other drive has (or, with `--all`, all your files), and the hidden places where programs keep data – browser profiles, mail, keys, Adobe/Capture One/DaVinci Resolve/Ableton/FL Studio/OBS…, game saves, dotfiles – plus an overview of the app-data folders (AppData, Library, .config) and advice: what *not* to save (system folders), and when to make a disk image instead (see [Moving to a new system](#moving-to-a-new-system-v12)) |
+| `kart reinstall backup --to <drive>:<folder> [--format …] [--all]` | Saves it, with `CHECKLIST.txt`, `INSTALLED-PROGRAMS.txt` and a manifest of checksums. Formats: `folder` (plain copies), `tar`, `tar.gz`, `tar.zst`, `tar.bz2`, `kartbak` (encrypted) |
+| `kart reinstall backup --rclone <remote>:<path>` | Encrypted, then uploaded to S3, Backblaze, Google Drive… (AES-256-GCM, key from your password with PBKDF2-SHA256, authenticated chunks) |
+| `kart reinstall restore <backup> [--only Documents,.ssh] [--to <folder>] [--accept-edited]` | Puts it back – all or a part, into the home folder or elsewhere – never overwriting a file that is there; every file is checked before it is moved into place |
+| `kart backup ls <backup> [folder]` · `kart backup show <backup>` | **Backup explorer**: look inside any backup (plain, tar, gz, zst, bz2, encrypted) and read its checklist |
+| `kart image mount <file.img>` · `unpack` · `homes` · `import <old user folder>` | **Disk images and old disks**: open a raw image read-only (Linux udisks, macOS hdiutil, Windows .vhd/.vhdx/.iso), find the user folders on it, and copy what's missing into the new home folder |
 
 In the window app: the **Protect** tab, which also offers connected camera
 cards (drives with a DCIM folder) as offload sources.
@@ -344,6 +346,64 @@ search. The preview panel shows what a photo shows.
 | **Reading sidecars** | Scans read ratings, labels and keywords from existing sidecars. Search: `rating>=3`, `stars:5`, `rejected`, `-rejected`, `label:green` |
 | **Lightroom catalogs** | `kart lightroom` reads every `.lrcat` on the connected drives (a small built-in SQLite reader, including the recent changes in the `-wal` file; the catalog is only read) and remembers which folders it manages – also for catalogs made on a Mac, whose `/Volumes/<drive>` paths are matched to your drives. A plan that would move those folders outside Lightroom stops with an explanation; `kart apply --force` (or *Apply anyway*) does it regardless |
 | **Folder stores** | `kart folder-store write <drive>:<folder> [-r]` puts a hidden `.kartoteka.json` in each folder with the ratings, labels and photo words of its files. It travels with the folder – moved, renamed, copied to another drive – and scans read it. Files changed or deleted by another program since are reported |
+
+## Moving to a new system (v1.2)
+
+**What to save.** Most people keep their files in Documents, Pictures,
+Desktop and Downloads – but programs keep data in hidden places too, and
+`kart reinstall check` (or **Protect → Before reinstalling**) lists the ones
+on your computer:
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Browser profiles (needed if you don't use sync) | `AppData\Local\Google\Chrome\User Data`, `…\Microsoft\Edge\User Data`, `AppData\Roaming\Mozilla\Firefox` | `Library/Application Support/Google/Chrome`, `…/Firefox` | `.config/google-chrome`, `.mozilla/firefox` (also snap/flatpak) |
+| Program data | `AppData\Roaming` (settings), `AppData\Local` (mostly caches), `AppData\LocalLow` | `Library/Application Support`, `Library/Containers`, `Library/Preferences` | `.config`, `.local/share`, `.var/app`, `snap` |
+| Settings files | PowerShell profile, Windows Terminal | dotfiles (`.zshrc`, `.ssh`, `.gitconfig`…) | dotfiles (`.bashrc`, `.ssh`, `.config/…`) |
+
+Programs with their own places include Adobe Premiere Pro (`Documents\Adobe\Premiere Pro\<version>`),
+After Effects, Lightroom (catalog in `Pictures\Lightroom`, presets in `AppData\Roaming\Adobe\CameraRaw`),
+Photoshop settings, Capture One, DaVinci Resolve (its project **database** – export projects first),
+Final Cut Pro libraries, OBS Studio, Ableton Live, FL Studio (`Documents\Image-Line`), REAPER, Logic/GarageBand,
+Native Instruments and Steinberg, Blender, Krita, Inkscape, SketchUp/AutoCAD, Office templates and dictionary,
+Outlook `.pst`/signatures, Thunderbird, Apple Mail, Sticky Notes, Obsidian, Zotero, Calibre, Joplin,
+Telegram/Signal desktop, game saves (`Saved Games`, `Documents\My Games`, `AppData\LocalLow`, Minecraft, Steam userdata),
+VS Code and JetBrains settings, SSH/GPG keys, KeePass databases, cloud credentials (`.aws`, `.kube`…),
+fonts you installed, and virtual machines. Places outside the home folder (e.g. DaVinci Resolve's database in
+`C:\ProgramData`, Steam in `C:\Program Files (x86)`) are listed to copy by hand.
+
+**What not to save.** System folders – `C:\Windows`, `C:\Program Files`, `ProgramData`; `/System`, `/Applications`;
+`/usr`, `/etc`… – are installed again; copied file by file they don't work on a new system. To keep the
+*whole* system exactly as it is, make a disk image instead: **Clonezilla** (most options) or **Rescuezilla**
+(the same engine with a simpler window). Neither has a size slider, but Clonezilla can restore onto a smaller
+disk if the used space fits: shrink the partition first with GParted (on the same live USB), then restore in
+expert mode with `-icds` (skip the disk-size check) and `-k1` (resize the partition table proportionally).
+
+**Formats – plain or packed?**
+
+| Format | Size | If a spot gets damaged | Browse it with |
+|---|---|---|---|
+| `folder` (plain copies) | full | only that file is lost | any file manager |
+| `tar` | full | usually only that file | 7-Zip, PeaZip, The Unarchiver, Ark, tar, **the backup explorer** |
+| `tar.gz` / `tar.zst` / `tar.bz2` | smaller | everything after the damaged spot can be lost | the same, and the backup explorer |
+| `kartbak` (encrypted) | smaller | the damaged part is refused | the backup explorer (with the password) |
+
+Plain folders are the safest and readable anywhere. **Restore still works if
+people look into them or even edit files**: the manifest notices which copies
+changed since the backup; they are skipped by default and restored as they are
+now with `--accept-edited` (or the tick box in the explorer). Packed files
+can't be edited in place, so for them the explorer is the way to look inside.
+For online storage use `kartbak`.
+
+**Old disks and disk images.** `kart image mount old.img` (or *Protect → Disk
+images*) opens a raw `.img`/`.dd` image read-only so its partitions appear as
+drives (Linux: udisks, may ask for your password; macOS: hdiutil; Windows can
+open `.vhd`/`.vhdx`/`.iso` – for raw `.img` use OSFMount or 7-Zip).
+Compressed images (`.img.gz`, `.img.bz2`, `.img.zst`) are unpacked first.
+`kart image homes` finds the user folders (`Users\<name>`, `home/<name>`),
+and `kart image import` copies what's missing into the new home folder –
+`AppData`, `Library` and `.config` land in the same places, where the
+programs look for them. Clonezilla images (partclone format) are recognised
+and explained: restore them with Clonezilla/Rescuezilla.
 
 ## 1.0
 

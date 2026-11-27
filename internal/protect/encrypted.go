@@ -12,9 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
-
-	"github.com/kangarooo/drive-atlas-kartoteka/internal/vault"
 )
 
 // EncryptedResult reports an encrypted backup.
@@ -26,139 +23,22 @@ type EncryptedResult struct {
 	Errors []string `json:"errors,omitempty"`
 }
 
-// BackupEncrypted writes what only this computer has (see OnlyHere) into one
-// encrypted file, <dir>/<computer>-<date>.kartbak, together with the program
-// list, the checklist and a manifest of SHA-256 checksums. The file can go
-// on any drive or online storage: without the password it is unreadable.
-func BackupEncrypted(u Unique, dir, password string, progress func(done, total int, name string)) (EncryptedResult, error) {
-	host, _ := os.Hostname()
-	if host == "" {
-		host = "computer"
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return EncryptedResult{}, err
-	}
-	if inside(dir, u.Folder) && !strings.Contains(dir, "drive-atlas") {
-		return EncryptedResult{}, errors.New("the backup can't go inside the home folder it backs up; choose another drive")
-	}
-	name := safe(host) + "-" + time.Now().Format("2006-01-02") + ".kartbak"
-	out := filepath.Join(dir, name)
-	for n := 2; exists(out); n++ {
-		out = filepath.Join(dir, fmt.Sprintf("%s-%s-%d.kartbak", safe(host), time.Now().Format("2006-01-02"), n))
-	}
-	f, err := os.OpenFile(out+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return EncryptedResult{}, err
-	}
-	res := EncryptedResult{File: out}
-	fail := func(err error) (EncryptedResult, error) {
-		f.Close()
-		os.Remove(out + ".part")
-		return res, err
-	}
-	vw, err := vault.NewWriter(f, password)
-	if err != nil {
-		return fail(err)
-	}
-	tw := tar.NewWriter(vw)
-	man := Manifest{Made: time.Now(), Host: host, Home: u.Folder, Files: map[string]string{}, Version: 1}
-	addText := func(name, body string) error {
-		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body)), ModTime: time.Now()}); err != nil {
-			return err
-		}
-		_, err := io.WriteString(tw, body)
-		return err
-	}
-	if err := addText("CHECKLIST.txt", checklist(u)); err != nil {
-		return fail(err)
-	}
-	if err := addText("INSTALLED-PROGRAMS.txt", InstalledApps()); err != nil {
-		return fail(err)
-	}
-	for i, rel := range u.Paths {
-		if progress != nil {
-			progress(i+1, len(u.Paths), rel)
-		}
-		src := filepath.Join(u.Folder, filepath.FromSlash(rel))
-		in, err := os.Open(src)
-		if err != nil {
-			res.Failed++
-			res.Errors = append(res.Errors, rel+": "+err.Error())
-			continue
-		}
-		st, err := in.Stat()
-		if err != nil || !st.Mode().IsRegular() {
-			in.Close()
-			continue
-		}
-		hdr := &tar.Header{Name: "home/" + rel, Mode: int64(st.Mode().Perm()), Size: st.Size(), ModTime: st.ModTime()}
-		if err := tw.WriteHeader(hdr); err != nil {
-			in.Close()
-			return fail(err)
-		}
-		h := sha256.New()
-		n, err := io.Copy(tw, io.TeeReader(io.LimitReader(in, st.Size()), h))
-		in.Close()
-		if err != nil {
-			return fail(err)
-		}
-		if n != st.Size() { // the file shrank while reading: pad, mark as failed
-			if _, err := tw.Write(make([]byte, st.Size()-n)); err != nil {
-				return fail(err)
-			}
-			res.Failed++
-			res.Errors = append(res.Errors, rel+": changed while it was being backed up")
-			continue
-		}
-		man.Files[rel] = hex.EncodeToString(h.Sum(nil))
-		res.Files++
-		res.Bytes += n
-	}
-	mb, _ := json.MarshalIndent(man, "", "  ")
-	if err := addText("manifest.json", string(mb)); err != nil {
-		return fail(err)
-	}
-	if err := tw.Close(); err != nil {
-		return fail(err)
-	}
-	if err := vw.Close(); err != nil {
-		return fail(err)
-	}
-	if err := f.Sync(); err != nil {
-		return fail(err)
-	}
-	if err := f.Close(); err != nil {
-		return fail(err)
-	}
-	if err := os.Rename(out+".part", out); err != nil {
-		return fail(err)
-	}
-	_ = os.WriteFile(filepath.Join(dir, "README – Drive Atlas backup.txt"), []byte(
-		"The .kartbak files here are encrypted backups made by Drive Atlas before reinstalling a computer.\n"+
-			"Without the password they can't be read. Restore with:\n\n    kart reinstall restore \""+out+"\"\n\n"+
-			"or in the window app: Protect → Restore. The checklist and the list of programs are inside.\n"), 0o644)
-	return res, nil
-}
-
 func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
 }
 
-// RestoreEncrypted puts an encrypted backup back into the home folder. Each
-// file is written next to its place first and moved in only after its
-// checksum matches the manifest; files already there are left alone.
+// RestoreEncrypted puts an encrypted backup back into the home folder.
 func RestoreEncrypted(file, home, password string, progress func(done, total int, name string)) (RestoreResult, error) {
-	f, err := os.Open(file)
-	if err != nil {
-		return RestoreResult{}, err
-	}
-	defer f.Close()
-	vr, err := vault.NewReader(f, password)
-	if err != nil {
-		return RestoreResult{}, err
-	}
-	tr := tar.NewReader(vr)
+	return RestoreAny(file, home, RestoreOptions{Password: password, Progress: progress})
+}
+
+// restoreTar restores a backup's tar stream. Each file is written next to
+// its place first and moved in only after its checksum matches the
+// manifest; files already there are left alone.
+func restoreTar(r io.Reader, home string, opt RestoreOptions) (RestoreResult, error) {
+	progress := opt.Progress
+	tr := tar.NewReader(r)
 	type staged struct{ tmp, dst, sum string }
 	var parts []staged
 	cleanup := func() {
@@ -177,7 +57,7 @@ func RestoreEncrypted(file, home, password string, progress func(done, total int
 		}
 		if err != nil {
 			cleanup()
-			return res, err
+			return res, fmt.Errorf("the backup is damaged: %w", err)
 		}
 		if h.Typeflag != tar.TypeReg {
 			continue
@@ -195,6 +75,9 @@ func RestoreEncrypted(file, home, password string, progress func(done, total int
 			continue
 		}
 		rel := strings.TrimPrefix(h.Name, "home/")
+		if !selected(rel, opt.Only) {
+			continue
+		}
 		clean := path.Clean("/" + rel)
 		if strings.Contains(rel, "..") || clean == "/" {
 			res.Failed++
