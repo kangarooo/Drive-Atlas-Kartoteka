@@ -238,3 +238,29 @@ func TestCleanupPlanFlow(t *testing.T) {
 		t.Fatal("diff with an unknown drive must fail")
 	}
 }
+
+func TestOrganizeAPI(t *testing.T) {
+	st, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.PutDrive(catalog.Drive{ID: "d", Label: "Disk"})
+	_ = st.SaveEntries("d", []catalog.Entry{{Path: "In/a.jpg", Size: 1, ModTime: 1_718_000_000}, {Path: "In/b.jpg", Size: 1, ModTime: 1_718_100_000}})
+	s := &server{store: st, token: "tok", host: "127.0.0.1:1234", views: map[string]*view{}}
+	w := post(s, "/api/organize", `{"drive":"d","folder":"In","kind":"rename","template":"{client}_{seq:2}","vars":{"client":"Ann"}}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Ann_01") || !strings.Contains(w.Body.String(), "Ann_02") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if ps, _ := os.ReadDir(filepath.Join(st.Home, "plans")); len(ps) != 0 {
+		t.Fatal("a preview must not save a plan")
+	}
+	if w := post(s, "/api/organize", `{"drive":"d","folder":"In","kind":"rename","template":"{client}"}`); w.Code != 422 {
+		t.Fatalf("missing field: %d", w.Code)
+	}
+	if w := post(s, "/api/organize", `{"drive":"d","folder":"In","kind":"sort","template":"{date:YYYY}","save":true}`); w.Code != 200 {
+		t.Fatalf("save: %s", w.Body)
+	}
+	if ps, _ := os.ReadDir(filepath.Join(st.Home, "plans")); len(ps) != 1 {
+		t.Fatal("plan not saved")
+	}
+}

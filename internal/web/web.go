@@ -269,6 +269,8 @@ func (s *server) routes() http.Handler {
 		"POST /api/plan/apply": s.handlePlanApply,
 		"POST /api/plan/undo":  s.handlePlanUndo,
 		"POST /api/plan/rm":    s.handlePlanRm,
+		"GET /api/messy":       s.handleMessy,
+		"POST /api/organize":   s.handleOrganize,
 	}
 	for pattern, h := range api {
 		mux.Handle(pattern, s.guard(h))

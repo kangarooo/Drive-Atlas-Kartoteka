@@ -7,6 +7,7 @@ import (
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/diff"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/organize"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/similar"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/tidy"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/versions"
@@ -308,3 +309,57 @@ func (s *server) planAction(w http.ResponseWriter, r *http.Request, act string) 
 func (s *server) handlePlanApply(w http.ResponseWriter, r *http.Request) { s.planAction(w, r, "apply") }
 func (s *server) handlePlanUndo(w http.ResponseWriter, r *http.Request)  { s.planAction(w, r, "undo") }
 func (s *server) handlePlanRm(w http.ResponseWriter, r *http.Request)    { s.planAction(w, r, "rm") }
+
+func (s *server) handleMessy(w http.ResponseWriter, r *http.Request) {
+	fs, err := organize.Messy(s.store, organize.SuggestOptions{Online: s.onlineSet(), DriveID: r.URL.Query().Get("d")})
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	if fs == nil {
+		fs = []organize.Finding{}
+	}
+	writeJSON(w, map[string]any{"folders": fs})
+}
+
+// handleOrganize previews (or saves, with save) a rename or sort plan.
+func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Drive     string            `json:"drive"`
+		Folder    string            `json:"folder"`
+		Kind      string            `json:"kind"` // rename or sort
+		Template  string            `json:"template"`
+		Where     string            `json:"where"`
+		Recursive bool              `json:"recursive"`
+		Only      string            `json:"only"`
+		Vars      map[string]string `json:"vars"`
+		Save      bool              `json:"save"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	opt := organize.Options{Recursive: req.Recursive, Filter: req.Only, Vars: req.Vars}
+	var p ops.Plan
+	var err error
+	if req.Kind == "sort" {
+		p, err = organize.SortPlan(s.store, req.Drive, req.Folder, req.Template, req.Where, opt)
+	} else {
+		p, err = organize.RenamePlan(s.store, req.Drive, req.Folder, req.Template, opt)
+	}
+	if err != nil {
+		fail(w, 422, err.Error())
+		return
+	}
+	if req.Save {
+		if len(p.Steps) == 0 {
+			fail(w, 409, "nothing to do: every file already has that name or place")
+			return
+		}
+		if err := ops.Save(s.store, &p); err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+	}
+	writeJSON(w, s.planJSON(p))
+}

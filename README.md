@@ -31,13 +31,13 @@ Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-**Contents:** [What it does](#what-it-does-v041) ·
+**Contents:** [What it does](#what-it-does-v050) ·
 [Install](#install) · [Quick start](#quick-start) ·
 [Search and filters](#search-and-filters) · [Commands](#commands) ·
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v0.4.1)
+## What it does (v0.5.0)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -263,6 +263,27 @@ compare), *Folder copies*, *Nested folders*, *Similar photos* (side by side),
 buttons. Comparisons open in a window: changed lines in red/green, changed
 cells as a table, and for photos a picture with the changes in red.
 
+## Organise (v0.5)
+
+Rename files by a template, or sort them into folders by capture date. A
+RAW, the JPEG shot with it and its `.xmp` sidecar always keep the same name.
+You see a preview first; `--plan` saves it as a plan (dry run, apply, undo).
+
+| Command | What it does |
+|---|---|
+| `kart organize` | Folders that need sorting: photos from many days in one folder (card dumps), camera folders like `100CANON` copied as they were, names like `New folder (3)`, `copy`, `unsorted` |
+| `kart rename-files <drive>:<folder> "<template>" [--set client=Smith] [-r] [--only type:photo] [--plan]` | Rename files, e.g. `{date:YYYYMMDD}_{client}_{seq:4}` → `20240614_Smith_0001.CR2` + `.JPG` |
+| `kart sort <drive>:<folder> ["<pattern>"] [--in-parent \| --to-root] [-r] [--plan]` | Move files into folders, e.g. `{date:YYYY}/{date:YYYY-MM-DD}` (default) or `{date:YYYY-MM-DD}_{folder}`; folders left empty are removed |
+
+Template fields: `{name}` `{ext}` `{date:YYYY-MM-DD}` (capture date, else
+modified; `YYYY YY MM DD hh mm ss`) `{seq}` `{seq:4}` (number in date order)
+`{folder}` `{parent}` `{camera}` `{drive}`, and your own fields with
+`--set name=value` (e.g. `{client}`, `{event}`). Names that would clash get
+`-2`, `-3`; swaps and chains of renames are ordered safely.
+
+In the window app: **Clean up → Organise**, with ready-made patterns, a
+preview, and *Sort this folder…* next to every suggestion.
+
 ## Commands
 
 | Command | What it does |
@@ -353,8 +374,8 @@ Every idea collected for this project so far, and where it stands.
 
 | Idea | What's planned |
 |---|---|
-| **Organisation suggestions** | Proposed structures like `2025/2025-06-14_Client-Event` from capture date, camera, place or client; flag messy folders ("New folder (3)", "copy"); dry run first, then apply with undo |
-| **Mass renaming** | Templates like `{date:YYYYMMDD}_{client}_{seq:4}`, before/after preview, undo log |
+| ~~Organisation suggestions~~ **done in 0.5** | Proposed structures like `2025/2025-06-14_Client-Event` from capture date, camera, place or client; flag messy folders ("New folder (3)", "copy"); dry run first, then apply with undo |
+| ~~Mass renaming~~ **done in 0.5** | Templates like `{date:YYYYMMDD}_{client}_{seq:4}`, before/after preview, undo log |
 | **Mass resizing** | Presets (Web 2048 px, Instagram 1080×1350, WordPress), convert, watermark, strip GPS location before publishing |
 | **Upload to photo sites and WordPress, organised by folder names** | Folder → WordPress gallery post, sub-folder → category; other services (S3, Backblaze, Google Drive, Flickr, Immich…) through rclone |
 | **Document copies with the same or changed names** | Group versions (`report final.docx`, `report final (2).docx`, `report_v3.docx`) by name and by content; suggest keeping the newest with clearly renamed side versions (`__v2_2025-02-11_from-Desktop`) in the same folder or `_versions/` |

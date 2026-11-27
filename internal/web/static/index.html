@@ -161,6 +161,15 @@ dialog h3 { margin: 0 0 4px; }
 .star { font-size: 16px; line-height: 1; }
 .card .favmark { position: absolute; right: 8px; top: 6px; color: #f5b301; font-size: 18px; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
 .bar.clean { flex-wrap: wrap; row-gap: 8px; }
+.bar.clean .seg { flex-wrap: wrap; }
+.bar.clean .seg button, .orgform .seg button { white-space: nowrap; }
+.orgform label.check { display: flex; align-items: center; color: var(--text); font-size: 13px; }
+.orgform input[type=checkbox] { width: auto; margin: 0; }
+.orgform .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.orgform input[type=text], .orgform select { width: 100%; }
+.orgform .chips { margin: 8px 0 4px; }
+.orgform #orgOut { margin-top: 10px; }
+#main h4 { margin: 18px 0 8px; }
 .bar.clean .crumbs { flex: 0 0 auto; white-space: nowrap; }
 .group .m > span:not(.dot):not(.tag):not(.hint) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group .m > .hint, .group .m > b { white-space: nowrap; }
@@ -798,10 +807,11 @@ function editDialog(d) {
 }
 
 // ---------- clean up ----------
-const CLEAN_TABS = [["versions", "Document versions"], ["folders", "Folder copies"], ["flatten", "Nested folders"],
+const CLEAN_TABS = [["organize", "Organise"], ["versions", "Document versions"], ["folders", "Folder copies"], ["flatten", "Nested folders"],
   ["similar", "Similar photos"], ["pairs", "RAW + JPEG"], ["plans", "Plans & undo"]];
-S.clean = { tab: "versions", data: {} };
+S.clean = { tab: "organize", data: {}, form: { kind: "sort", template: "{date:YYYY}/{date:YYYY-MM-DD}", where: "folder", vars: "", only: "", recursive: false } };
 const CLEAN_INFO = {
+  organize: "Rename files by a template or sort them into folders by date. Folders that need it are listed below; you can also pick any folder. A RAW, its JPEG and its .xmp always stay together. You see a preview first; changes happen only through a plan you apply, with undo.",
   versions: "Documents saved in several versions (“report final (2).docx”, “report_v3.docx”). The newest is suggested as the main one; older ones get clear names. Click two versions to see what changed.",
   folders: "Folders that are copies of each other, on one drive or across drives, with the best folder to keep. A merge plan brings the missing files there; files already there stay where they are, and nothing is deleted.",
   flatten: "Folders inside a folder of the same name (often left by unzipping) or with a name that says nothing (“New folder”). DCIM, Lightroom, .git and RAW/Edited/Export folders are never touched.",
@@ -818,11 +828,12 @@ function renderClean() {
   main.append(el("div", { class: "note" }, CLEAN_INFO[C.tab]));
   if (C.tab === "plans") { if (!C.data.plans) { loadClean("plans"); return; } return renderPlans(C.data.plans.plans); }
   const d = C.data[C.tab];
+  if (C.tab === "organize") renderOrganizeForm();
   if (!d) return;
-  ({ versions: renderVersions, folders: renderFolderPairs, flatten: renderFlats, similar: renderSimilar, pairs: renderPairs })[C.tab](d);
+  ({ organize: renderOrganize, versions: renderVersions, folders: renderFolderPairs, flatten: renderFlats, similar: renderSimilar, pairs: renderPairs })[C.tab](d);
 }
 async function loadClean(tab) {
-  const url = { versions: "/api/versions?all=1", folders: "/api/folders", flatten: "/api/flatten", similar: "/api/similar", pairs: "/api/pairs", plans: "/api/plans" }[tab];
+  const url = { organize: "/api/messy", versions: "/api/versions?all=1", folders: "/api/folders", flatten: "/api/flatten", similar: "/api/similar", pairs: "/api/pairs", plans: "/api/plans" }[tab];
   setStatus("Looking…");
   const p = $("#prog"); p.replaceChildren(el("span", { class: "progress indet" }, el("i")));
   try { S.clean.data[tab] = await api(url); setStatus("Ready"); }
@@ -840,6 +851,65 @@ async function makePlan(kind, key, mode) {
     S.clean.data.plans = null; S.clean.tab = "plans"; S.clean.open = p.id;
     toast(`Plan made: ${p.steps.length} steps. Try it with “Dry run” first.`); renderMain();
   } catch (e) { toast("⚠ " + e.message); }
+}
+
+const TEMPLATES = { sort: [["{date:YYYY}/{date:YYYY-MM-DD}", "Year / day"], ["{date:YYYY}/{date:YYYY-MM}", "Year / month"], ["{date:YYYY-MM-DD}_{folder}", "Dated folder name"], ["{camera}/{date:YYYY-MM-DD}", "Camera / day"]],
+  rename: [["{date:YYYYMMDD}_{client}_{seq:4}", "Date_client_number"], ["{date:YYYY-MM-DD}_{seq:3}", "Date_number"], ["{folder}_{seq:3}", "Folder_number"], ["{date:YYYYMMDD-hhmmss}_{name}", "Date-time_name"]] };
+function renderOrganizeForm() {
+  const F = S.clean.form, main = $("#main");
+  const drives = el("select", { onchange: e => { F.drive = e.target.value; } }, S.drives.map(d => el("option", { value: d.id, selected: d.id === F.drive ? "" : undefined }, d.label + (d.online ? "" : " (unplugged)"))));
+  if (!F.drive && S.drives.length) F.drive = S.drives[0].id;
+  drives.value = F.drive || "";
+  const inp = (key, attrs) => el("input", Object.assign({ type: "text", value: F[key] || "", oninput: e => { F[key] = e.target.value; } }, attrs || {}));
+  const tmplInput = inp("template", { id: "orgTmpl" });
+  const presets = el("div", { class: "chips" }, TEMPLATES[F.kind].map(([t, label]) => el("span", { class: "chip" + (F.template === t ? " on" : ""), title: t,
+    onclick: () => { F.template = t; $("#main").replaceChildren(); renderClean(); } }, label)));
+  const kind = el("div", { class: "seg" }, [["sort", "Sort into folders"], ["rename", "Rename files"]].map(([k, l]) => el("button", { type: "button", class: F.kind === k ? "active" : "",
+    onclick: () => { F.kind = k; F.template = TEMPLATES[k][0][0]; $("#main").replaceChildren(); renderClean(); } }, l)));
+  const where = el("select", { onchange: e => { F.where = e.target.value; } }, [["folder", "inside the folder"], ["parent", "next to the folder (in its parent)"], ["root", "from the drive root"]].map(([v, l]) => el("option", { value: v }, l)));
+  where.value = F.where || "folder";
+  const rec = el("input", { type: "checkbox", onchange: e => { F.recursive = e.target.checked; } }); rec.checked = !!F.recursive;
+  const form = el("div", { class: "group form orgform" },
+    el("div", { class: "h" }, kind),
+    el("div", { class: "grid2" },
+      el("div", {}, el("label", {}, "Drive"), drives),
+      el("div", {}, el("label", {}, "Folder on the drive (empty = top)"), inp("folder", { placeholder: "e.g. Imports/2024" }))),
+    el("label", {}, F.kind === "sort" ? "Folder pattern" : "New name (without extension)"), tmplInput, presets,
+    el("div", { class: "hint" }, "Fields: {date:YYYY-MM-DD} (taken, else modified) · {seq:4} · {name} · {folder} · {parent} · {camera} · {drive} · your own like {client}"),
+    el("div", { class: "grid2" },
+      el("div", {}, el("label", {}, "Your own fields (name=value, comma separated)"), inp("vars", { placeholder: "client=Smith, event=Wedding" })),
+      el("div", {}, el("label", {}, "Only these files (search words)"), inp("only", { placeholder: "type:photo  or  ext:jpg,cr2" }))),
+    F.kind === "sort" ? el("div", {}, el("label", {}, "Make the new folders"), where) : "",
+    el("label", { class: "check" }, rec, el("span", {}, "Also files in sub-folders")),
+    el("div", { class: "btns" }, el("button", { onclick: () => organizeRun(false) }, "Preview"), el("button", { class: "primary", onclick: () => organizeRun(true) }, "Make plan")),
+    el("div", { id: "orgOut" }));
+  main.append(form);
+}
+function parseVars(s) {
+  const out = {};
+  for (const part of (s || "").split(",")) { const i = part.indexOf("="); if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim(); }
+  return out;
+}
+async function organizeRun(save) {
+  const F = S.clean.form, out = $("#orgOut");
+  try {
+    const p = await api("/api/organize", { drive: F.drive, folder: (F.folder || "").replace(/^\/+|\/+$/g, ""), kind: F.kind, template: F.template,
+      where: F.where || "folder", recursive: !!F.recursive, only: F.only || "", vars: parseVars(F.vars), save });
+    if (save) { S.clean.data.plans = null; S.clean.tab = "plans"; S.clean.open = p.id; toast(`Plan made: ${p.steps.length} steps. Try it with “Dry run” first.`); renderMain(); return; }
+    out.replaceChildren(el("div", { class: "hint" }, p.steps.length ? `${p.steps.length} steps:` : "Nothing to do: every file already has that name or place."),
+      el("pre", { class: "diff" }, (p.lines || []).slice(0, 300).map(l => el("div", {}, l)).concat(p.lines && p.lines.length > 300 ? [el("div", { class: "skip" }, `… ${p.lines.length - 300} more`)] : [])));
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+function renderOrganize(d) {
+  const main = $("#main");
+  main.append(el("h4", {}, "Folders that need sorting"));
+  if (!d.folders.length) return main.append(el("p", { class: "hint" }, "None found."));
+  for (const f of d.folders) main.append(el("div", { class: "group" },
+    el("div", { class: "h" }, el("span", {}, f.folder || "/"), el("span", { class: "hint" }, `${f.files} files`)),
+    memberRow({ drive: f.drive, label: f.label, online: f.online, path: f.folder || "/" }, "", () => openDir(f.drive, f.folder)),
+    el("div", { class: "hint" }, f.reason + " · e.g. → " + f.example),
+    el("div", { class: "btns" }, el("button", { onclick: () => { Object.assign(S.clean.form, { kind: "sort", drive: f.drive, folder: f.folder, template: f.pattern, where: f.where, recursive: false });
+      $("#main").replaceChildren(); renderClean(); $("#main").scrollTop = 0; organizeRun(false); } }, "Sort this folder…"))));
 }
 
 function renderVersions(d) {

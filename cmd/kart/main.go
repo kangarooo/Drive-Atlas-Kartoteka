@@ -59,6 +59,13 @@ Clean up (suggestions first; changes only through plans you apply, with undo):
   kart flatten [--plan N|all]  folders nested more than needed ("Shoot/Shoot")
   kart similar [--threshold 6] photos that look the same (resized, re-exported)
   kart pairs                   RAW+JPEG pairs and files that lost their partner
+
+Organise (also plans with dry run and undo):
+  kart organize                folders that need sorting (card dumps, "New folder (3)")
+  kart rename-files <drive>:<folder> "{date:YYYYMMDD}_{client}_{seq:4}" --set client=Smith [--plan]
+  kart sort <drive>:<folder> ["{date:YYYY}/{date:YYYY-MM-DD}"] [--plan]
+                               (RAW+JPEG and .xmp files stay together; preview unless --plan)
+
   kart plans · kart plan <id> · kart plan rm <id>
   kart apply <id> [--dry-run]  carry out a plan (steps on unplugged drives wait)
   kart undo <id>               undo a plan
@@ -182,6 +189,12 @@ func run(args []string) error {
 		return cmdApply(st, rest)
 	case "undo":
 		return cmdUndo(st, rest)
+	case "rename-files", "renamefiles":
+		return cmdRename(st, rest)
+	case "sort":
+		return cmdSort(st, rest)
+	case "organize", "organise":
+		return cmdOrganize(st, rest)
 	}
 	return fmt.Errorf("unknown command %q – run `kart help`", cmd)
 }
