@@ -3,18 +3,20 @@
 **A card index for all your drives.** Plug a drive in once, and Drive Atlas
 remembers every file and folder on it, with photo previews. When the drive is
 back on the shelf you can still browse it, search it and see which drive holds
-the file you need.
+the file you need: *search first, plug in second.*
 
-Built for photographers and anyone with a drawer full of external drives.
-It runs on **Windows, macOS and Linux** in two forms that share one catalog:
+Built for photographers and anyone with a drawer full of external drives, who
+no longer remember where they saved what. It runs on **Windows, macOS and
+Linux** in two forms that share one catalog:
 
-- **Drive Atlas** – the window app: drives on the left, folders as picture
-  cards, a preview panel, search and duplicates. It opens in your browser but
-  runs only on your computer.
-- **`kart`** – the terminal version (like superfile), with the same features
-  plus commands for scripts.
+- **Drive Atlas** – the window app: a drives overview, folders as picture
+  cards, a preview panel, search with quick filters, favorites and duplicates.
+  It opens in your browser but runs only on your computer.
+- **`kart`** – the terminal version (in the spirit of
+  [superfile](https://superfile.dev/)), with the same catalog plus commands for
+  scripts.
 
-> *Kartotēka* is Latvian for "card index". The name is pronounced *kar-to-TEH-ka*.
+> *Kartotēka* is Latvian for "card index". It's pronounced *kar-to-TEH-ka*.
 
 ```
  Drive Atlas · Kartoteka                                                    2 online · 3 offline
@@ -29,49 +31,50 @@ It runs on **Windows, macOS and Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-## What it does (v0.1)
+**Contents:** [What it does](#what-it-does-v031) ·
+[Install](#install) · [Quick start](#quick-start) ·
+[Search and filters](#search-and-filters) · [Commands](#commands) ·
+[Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
+[Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
+
+## What it does (v0.3.1)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
   Camera cards, client drives and read-only disks can skip the marker
-  (`--no-marker`); they are then recognised by a fingerprint (volume UUID or
-  serial, capacity and file system). If a drive has been cloned, the copy is
-  detected and gets its own identity.
-- **Works offline – search first, plug in second.** The full folder tree of
-  each drive is stored on your computer. Unplugged drives stay browsable (`○`)
-  and show when they were last seen, how full they were and where they are
-  kept ("shelf B").
-- **Syncs itself.** When a catalogued drive is plugged in again, its catalog
-  is brought up to date in the background (window app, terminal UI, or
-  `kart watch --sync`). It can be switched off per drive.
-- **Drives overview** with status, free space bars, last sync and favorites
-  per drive.
+  (`--no-marker`). They are then recognised by a fingerprint: volume UUID or
+  serial, capacity and file system. A cloned drive is detected and gets its
+  own identity.
+- **Works with unplugged drives.** The full folder tree of each drive is stored
+  on your computer. Unplugged drives stay browsable and searchable (`○`) and
+  show when they were last seen, how full they were and where they are kept
+  ("shelf B").
+- **Syncs itself.** When a catalogued drive is plugged in again, its catalog is
+  updated in the background (window app, terminal UI, or `kart watch --sync`).
+  You can switch this off per drive.
+- **Drives overview** with status, free-space bars, last sync and favorites per
+  drive.
+- **Previews.** By default one cover picture per folder, taken from the middle
+  of the folder because the first frame is often a test shot.
+  `--thumbs all` keeps a small preview for every photo. `--thumbs large` keeps
+  1024 px previews, so photos can really be looked at while the drive is in a
+  drawer. EXIF thumbnails and the JPEG previews inside RAW files (CR2, NEF,
+  ARW, DNG, PEF, …) are used, so scanning is fast.
+- **Photo metadata.** Capture date, camera model and orientation come from EXIF.
+- **Search and quick filters across all drives**, connected or not. See
+  [Search and filters](#search-and-filters).
 - **Favorites.** Star files and folders (with a note) so they're quick to find
   again, even on unplugged drives.
+- **Duplicates across drives.** Files are compared by size, then a quick hash,
+  then a full SHA-256. Hashes are saved, so copies on unplugged drives are
+  found too. Nothing is deleted.
+- **Open files in their usual apps**, or show them in Explorer, Finder or your
+  file manager.
 - **Safe by default.** Boot, EFI and recovery partitions are never shown. The
   computer's own disk (and a separate `/home` partition) is offered only as
   "This computer – home folder", plus any folder inside your home folder
   (`~/Pictures`, `~/Documents`, …). Each folder is its own catalog entry, so
   you can add several. Nothing is ever written to this disk.
-- **Previews.** One cover picture per folder by default (a frame from the
-  middle of the folder, since the first is often a test shot), or a small
-  preview for every photo with `--thumbs all`, or **large previews** (1024 px)
-  with `--thumbs large` so photos can really be looked at while the drive is
-  in a drawer. Previews are drawn right in the
-  terminal and remain available while the drive is unplugged. EXIF thumbnails
-  and the JPEG previews embedded in RAW files (CR2, NEF, ARW, DNG, PEF, …) are
-  used, so scanning is fast.
-- **Photo metadata.** Capture date, camera model and orientation are read from
-  EXIF.
-- **Search across all drives**, connected or not:
-  `kart search smith ext:cr2,jpg date:2024-06 drive:weddings size>20mb`
-- **Duplicates across drives.** Files are compared by size, then a quick hash,
-  then a full SHA-256. Hashes are saved, so copies on offline drives are found
-  too. Nothing is deleted.
-- **Open files in their usual apps**, or show them in Explorer, Finder or
-  your file manager.
-- **Connect/disconnect detection**: the UI and `kart watch` notice drives
-  being plugged in and unplugged.
 
 ## Install
 
@@ -86,20 +89,22 @@ Download from [Releases](https://github.com/kangarooo/Drive-Atlas-Kartoteka/rele
 | Linux | `DriveAtlas-linux-amd64.tar.gz` (both included) | `kart-linux-amd64` |
 | Linux on ARM | `DriveAtlas-linux-arm64.tar.gz` (both included) | `kart-linux-arm64` |
 
-- **Windows:** double-click `DriveAtlas-windows-amd64.exe`. SmartScreen may
-  warn because the app isn't code-signed yet: *More info → Run anyway*. Use
-  Windows Terminal for the terminal version.
+- **Windows:** double-click `DriveAtlas-windows-amd64.exe`. SmartScreen may warn
+  because the app isn't code-signed yet: *More info → Run anyway*. Use Windows
+  Terminal for the terminal version.
 - **Mac:** unzip, drag *Drive Atlas* to Applications, and the first time
   *right-click → Open → Open* (it isn't notarised yet).
 - **Linux:** unpack and run `./install.sh`. *Drive Atlas* then appears in your
-  applications menu, and `kart` is in `~/.local/bin`.
+  applications menu and `kart` is in `~/.local/bin`. Or run `./drive-atlas`
+  directly: it prints its address in the terminal, and if no browser opens by
+  itself, copy that address into your browser.
 - **Terminal version:** `chmod +x kart-*` on macOS/Linux, then run it in a
   terminal. Started without a terminal (double-clicked), `kart` opens the
   window app instead.
 
-The window app closes by itself about a minute after you close its browser
-tab. Starting it again while it's running just opens the same window. `kart gui`
-starts it from a terminal.
+The window app closes by itself about a minute after you close its browser tab.
+Starting it again while it's running opens the same window. `kart gui` starts
+it from a terminal.
 
 Or build it yourself (Go 1.24+):
 
@@ -116,7 +121,8 @@ kart add E:\ --label "Archive 2023" --thumbs all   # Windows, previews for every
 kart add /media/janis/EOS_DIGITAL --no-marker      # camera card: don't write to it
 kart add ~                                    # this computer's home folder
 kart add ~/Pictures --label "Photos on laptop"     # or just one folder in it
-kart                                          # open the interactive UI
+kart                                          # open the terminal UI
+kart gui                                      # open the window app
 ```
 
 Then unplug the drive. It's still there:
@@ -127,6 +133,114 @@ kart ls "weddings:Clients/Smith"
 kart dupes
 ```
 
+## Search and filters
+
+One search box searches **every drive at once**, connected and unplugged. The
+same search language works everywhere:
+
+| Where | How |
+|---|---|
+| Window app | Type in the search box at the top (or press `/`). Results update as you type. Click the quick filters above the results. |
+| Terminal UI | Press `/`, type, press `Enter`. `Enter` on a result jumps to its folder, `o` opens it. |
+| Command line | `kart search <query>` (`--limit N`, `--limit 0` for all, `--json`) |
+
+### Search syntax
+
+All conditions are combined with **AND**: a result must match every one.
+Letter case doesn't matter.
+
+| What you want | Type | Notes |
+|---|---|---|
+| Words in the name or folder path | `smith wedding` | Every word must appear somewhere in the path, in any order |
+| Exclude a word | `-proof` | Paths containing *proof* are left out |
+| An exact phrase | `"grey card"` | Words in quotes are matched together, spaces included |
+| **Only folders** | `dir` (or `folder`) | e.g. `dir smith` → folders with *smith* in their path |
+| **Only files** | `file` | e.g. `file contract` |
+| One extension | `ext:jpg` | The dot is optional: `ext:.jpg` works too |
+| Several extensions | `ext:cr2,nef,arw` | Any of them |
+| **A file type** | `type:raw` | See the table below. Plurals work: `type:videos` |
+| Photos (normal + RAW) | `type:photo` | |
+| Several types | `type:video,audio` | Any of them |
+| On one drive | `drive:archive` | Drive label starts with or contains *archive*, or the drive ID starts with it |
+| Only connected drives | `online` | |
+| Only unplugged drives | `offline` | |
+| Bigger than | `size>20mb` (or `size>=20mb`) | Units: `b`, `kb`/`k`, `mb`/`m`, `gb`/`g`, `tb`/`t`; decimals allowed: `size>1.5g` |
+| Smaller than | `size<500kb` (or `size<=500kb`) | Folders are left out of size searches |
+| A year, month or day | `date:2024`, `date:2024-06`, `date:2024-06-14` | Uses the photo's capture date (EXIF), otherwise the file's modified date |
+| From a date on | `after:2024-01-01` | Accepts `2024`, `2024-06` or `2024-06-14` |
+| Before a date | `before:2025` | Before the start of that year, month or day |
+| Camera model | `camera:r5` | Camera name contains *r5*, e.g. *Canon EOS R5* |
+
+**File types** used by `type:`
+
+| `type:` | Extensions |
+|---|---|
+| `image` | jpg jpeg jpe png gif webp heic heif avif tif tiff bmp psd psb jxl |
+| `raw` | cr2 cr3 crw nef nrw arw srf sr2 dng raf orf rw2 pef srw x3f 3fr iiq rwl erf mef mos kdc dcr |
+| `photo` | `image` + `raw` |
+| `video` | mp4 m4v mov avi mkv mts m2ts mxf r3d braw insv 3gp webm wmv mpg mpeg |
+| `audio` | wav mp3 flac aac m4a ogg opus aif aiff wma |
+| `doc` | pdf doc docx odt rtf txt md xls xlsx ods csv ppt pptx odp pages numbers key epub html htm |
+| `archive` | zip rar 7z tar gz tgz bz2 xz zst |
+| `other` | everything else |
+
+### Quick filters in the window app
+
+Above the search results, and above every folder you browse, is a row of
+one-click filters. Each one adds or removes a word in the search box, so you can
+always see and edit the full search:
+
+| Button | Adds | Behaviour |
+|---|---|---|
+| Photos · RAW · Videos · Documents | `type:photo` · `type:raw` · `type:video` · `type:doc` | Only one type at a time: clicking another replaces it |
+| Folders | `dir` | |
+| Connected · Unplugged | `online` · `offline` | Only one of the two at a time |
+| Large > 100 MB | `size>100mb` | |
+
+Clicking a filter while you're browsing a drive limits the search to that drive
+(it adds `drive:` with the first word of the drive's label). Delete that word to
+search all drives again.
+
+The window app also has a **Grid / List** switch, for picture cards or a table
+with name, drive, folder, size, date and camera. **Favorites** and
+**Duplicates** have their own tabs.
+
+### Examples for photographers
+
+| Task | Search |
+|---|---|
+| Where are the Smith wedding RAWs? | `smith wedding type:raw` |
+| Everything shot in June 2024 | `type:photo date:2024-06` |
+| Photos from the Nikon, last year, on drives in the drawer | `type:photo camera:nikon date:2025 offline` |
+| Client folders only | `dir clients` |
+| Big video files taking space | `type:video size>4g` |
+| Contracts, not the drafts | `contract type:doc -draft` |
+| Exported JPGs from one drive | `ext:jpg export drive:archive` |
+| A file whose name you remember | `IMG_0423` |
+
+### Result limits
+
+| Where | Shows |
+|---|---|
+| Window app | the first 500 results (the total is shown) |
+| Terminal UI | up to 5 000 results |
+| `kart search` | 200 by default; `--limit N`, or `--limit 0` for all |
+
+### Duplicate search options
+
+`kart dupes` and the *Duplicates* tab find identical files across all drives.
+
+| Option | Meaning |
+|---|---|
+| `--min-size 1kb` | Ignore smaller files (default 1 KB) |
+| `--quick` | Compare by quick hash only (size + first and last 64 KB): faster, very rarely wrong |
+| `--drive <label>` | Only groups that involve this drive |
+| `--limit 50` | Groups to print (`0` = all) |
+| `--json` | Machine-readable output |
+
+Copies on unplugged drives are compared using the hashes saved earlier. Copies
+on backup drives are usually there on purpose, and nothing is ever deleted.
+
 ## Commands
 
 | Command | What it does |
@@ -134,11 +248,11 @@ kart dupes
 | `kart` | Interactive terminal UI (drives · files · preview) |
 | `kart gui` | The window app in your browser (`--no-browser`, `--addr`) |
 | `kart drives [--json]` | List catalogued drives (online/offline) and new connected ones |
-| `kart add <path>` | Register the drive containing `<path>` and scan it. Use `--label`, `--location`, `--role`, `--no-marker`, `--thumbs none\|cover\|all`, `--hash none\|quick\|full`, `--whole`, `--no-scan` |
-| `kart scan [drive…]` | Rescan connected drives (all of them if none is given) |
-| `kart ls <drive>[:folder] [-r]` | List a folder from the catalog, even offline |
+| `kart add <path>` | Register the drive containing `<path>` and scan it. Use `--label`, `--location`, `--role`, `--no-marker`, `--thumbs none\|cover\|all\|large`, `--hash none\|quick\|full`, `--whole`, `--no-scan` |
+| `kart scan [drive…]` | Rescan connected drives (all of them if none is given); `--thumbs` changes the preview setting |
+| `kart ls <drive>[:folder] [-r]` | List a folder from the catalog, even offline (`-r` = everything inside) |
 | `kart search <query>` | Search every drive (`--limit N`, `--json`) |
-| `kart dupes` | Duplicate files across drives (`--min-size`, `--quick`, `--drive`, `--json`) |
+| `kart dupes` | Duplicate files across drives (see above) |
 | `kart open <drive>:<path>` | Open a file in its default app |
 | `kart label <drive> <new label>` | Rename (also updates the marker on the drive) |
 | `kart info <drive>` | Details; set `--location`, `--notes`, `--role`, `--auto-sync=false` |
@@ -152,28 +266,16 @@ If `kart add` is given a folder instead of the drive root, only that folder is
 scanned. Add `--whole` to scan the entire drive.
 
 On this computer's own disk only your home folder and folders inside it can be
-added (`kart add ~`, `kart add ~/Pictures`); each becomes its own entry,
+added (`kart add ~`, `kart add ~/Pictures`). Each becomes its own entry,
 shown as online on this computer only. `--whole` is refused there. In the
 window app use *+ A folder on this computer…*.
 
-### Search syntax
+`--hash quick` or `--hash full` when adding a drive saves hashes for every file,
+so duplicates on that drive can be found later while it's unplugged.
 
-| Example | Meaning |
-|---|---|
-| `smith wedding` | all words appear in the path |
-| `-proof` | word must not appear |
-| `"grey card"` | exact phrase |
-| `ext:jpg,cr2` | extensions |
-| `type:raw` | `image`, `raw`, `photo` (image + raw), `video`, `audio`, `doc`, `archive` |
-| `drive:archive` | drive label contains |
-| `online` / `offline` | only connected / disconnected drives |
-| `size>100mb` `size<2g` | file size |
-| `date:2024` `date:2024-06` `date:2024-06-14` | capture date (EXIF), else modified date |
-| `after:2024-01-01` `before:2025` | date range |
-| `camera:r5` | camera model contains |
-| `dir` / `file` | only folders / only files |
+## Keys
 
-### Keys in the UI
+**Terminal UI**
 
 | Key | Action |
 |---|---|
@@ -189,6 +291,81 @@ window app use *+ A folder on this computer…*.
 | `R` | refresh the drive list |
 | `?` | help · `q` quit |
 
+**Window app**
+
+| Key / action | Does |
+|---|---|
+| `/` | jump to the search box |
+| `Esc` in the search box | clear the search |
+| click | select (details in the preview panel) |
+| double-click or `Enter` | open folder, or open file in its usual app |
+| `Backspace` | up one folder |
+
+## All ideas and their status
+
+Every idea collected for this project so far, and where it stands.
+
+### Done
+
+| Idea | How it's done |
+|---|---|
+| A portable tool for organising files, made for photographers | One small program per system, nothing else to install |
+| Runs on Windows, Linux and Mac | Downloads for all three, Intel/AMD and ARM |
+| A terminal version, with ideas from superfile | `kart`: drive list, file panel, preview with pictures, keyboard control |
+| A window version **and** a terminal version for each system | Drive Atlas window app + `kart`, sharing one catalog |
+| Releases with downloads for each system | Built automatically for every version |
+| Recognise which external drive is connected | Hidden `.kart-id` file, fingerprint fallback, clone detection |
+| After unplugging, still see by label which drive has the files | Browse and search unplugged drives, with "last seen" and "kept at" |
+| Mark the drive; keep its file structure + one thumbnail of the first picture on the main computer | Hidden `.kart-id` file; full tree in the catalog; one cover per folder (from the middle of the folder) |
+| Small image previews | In both versions, also while unplugged; large 1024 px option |
+| Open files in their usual apps | Plus *Show in folder* |
+| Photographers forget where they saved things | Search across all drives, favorites, drives overview |
+| Find duplicates | Exact duplicates across drives, unplugged ones included |
+| Search for files, file types and folders | Search syntax + quick filters (see above) |
+| A name for the app | Drive Atlas · Kartoteka (`kart`) |
+| Don't show system partitions (e.g. `kubuntu_boot`); offer the home folder | Boot/EFI/recovery hidden; *This computer – home folder* and folders inside it |
+| Ideas from Offline Files: update when a drive is plugged in, drives overview, favorites | Auto-sync, overview with free space, favorites |
+| Ideas from LightCraft: browse photos on unplugged drives | Offline covers and large previews |
+
+### Not built yet
+
+| Idea | What's planned |
+|---|---|
+| **Organisation suggestions** | Proposed structures like `2025/2025-06-14_Client-Event` from capture date, camera, place or client; flag messy folders ("New folder (3)", "copy"); dry run first, then apply with undo |
+| **Mass renaming** | Templates like `{date:YYYYMMDD}_{client}_{seq:4}`, before/after preview, undo log |
+| **Mass resizing** | Presets (Web 2048 px, Instagram 1080×1350, WordPress), convert, watermark, strip GPS location before publishing |
+| **Upload to photo sites and WordPress, organised by folder names** | Folder → WordPress gallery post, sub-folder → category; other services (S3, Backblaze, Google Drive, Flickr, Immich…) through rclone |
+| **Document copies with the same or changed names** | Group versions (`report final.docx`, `report final (2).docx`, `report_v3.docx`) by name and by content; suggest keeping the newest with clearly renamed side versions (`__v2_2025-02-11_from-Desktop`) in the same folder or `_versions/` |
+| **Show differences between versions (diff)** | Text, Word, PDF, spreadsheet (cell by cell) and image comparison, with a one-line summary of what changed |
+| **Copies spread over different folders → best restructuring into one folder** | Compare folders by content (identical, subset, overlapping, diverged), score the best home folder, merge plan that keeps renamed side documents; steps on unplugged drives wait until they're connected |
+| **Merge top folders so they're less nested** | Collapse single-folder chains, double folders after unzipping and repeated names; keep meaningful levels (RAW/Edited/Export) and folders other programs rely on (DCIM, Lightroom, `.git`) |
+| **Backup before reinstalling**, to a backup drive or online storage | "Before reinstall" mode: find what isn't saved anywhere else, encrypted backup (restic/kopia, rclone), checklist (installed apps, licences, browser profiles, mail, keys), restore wizard |
+| **Near-duplicates** (resized or re-exported copies) | Visual fingerprints; RAW+JPEG pairs treated as one |
+| Offline Files: recognise what's in photos | On-device photo understanding ("dog", "sunset", also in Latvian), searchable while unplugged |
+| Offline Files: system search integration | Find unplugged-drive files from Spotlight, Windows Search, KDE/GNOME search |
+| LightCraft: per-folder stores | XMP sidecars or a hidden per-folder store, relative paths so moved folders keep their metadata, conflict detection |
+| superfile: side-by-side panels | Two file panels with copy, move and compare in the terminal UI |
+
+### Other suggestions on the roadmap
+
+Memory-card offload to two drives with checksums · backup status ("this shoot
+exists on only one drive") · drive health warnings (SMART, "not plugged in for
+9 months") · fast culling mode with ratings written to XMP · Lightroom catalog
+awareness · QR labels to stick on drives · plugins · a native desktop window
+and signed installers.
+
+## Roadmap
+
+| Version | Planned |
+|---|---|
+| **0.4** – Clean up | Document versions with diffs, folder restructuring and flattening suggestions, near-duplicates and RAW+JPEG pairs. Every change is a dry run first, with undo |
+| **0.5** – Organise | Organisation suggestions, mass renaming with templates |
+| **0.6** – Publish | Mass resize/convert/watermark, GPS stripping, uploads to WordPress (folder → gallery) and via rclone |
+| **0.7** – Protect | Memory-card offload, backup status, drive health, "before reinstall" backup with restore wizard |
+| **0.8** – Understand | On-device photo content search; Spotlight / Windows Search / KDE / GNOME integration |
+| **0.9** – Work with other apps | LightCraft-style folder stores and XMP sidecars, Lightroom catalog awareness, culling mode |
+| **1.0** | Native desktop window and signed installers, side-by-side panels in the terminal UI, plugins, QR drive labels |
+
 ## Where the catalog lives
 
 | System | Folder |
@@ -197,76 +374,54 @@ window app use *+ A folder on this computer…*.
 | macOS | `~/Library/Application Support/drive-atlas` |
 | Linux | `~/.config/drive-atlas` |
 
-Set `KART_HOME` to use another folder. You can put it in Dropbox or Syncthing
-to share one catalog between computers.
+Set `KART_HOME` to use another folder. You can put it in Dropbox or Syncthing to
+share one catalog between computers.
 
 Contents: `drives.json` (labels, identities), `files/<drive>.jsonl.gz` (one line
-per file, compressed), and `thumbs/<drive>/` (previews of about 4–15 KB each).
-100 000 files take about 3–5 MB of catalog. Previews for every photo add about
-1–1.5 GB per 100 000 photos.
+per file, compressed), `thumbs/<drive>/` (previews), `favorites.json`.
+100 000 files take about 3–5 MB of catalog. Small previews for every photo add
+about 1–1.5 GB per 100 000 photos; large previews about 10 GB.
 
 ## Safety
 
-- v0.1 **never changes, moves or deletes** your files. The only thing it
+- Drive Atlas **never changes, moves or deletes** your files. The only thing it
   writes to a drive is the small hidden `.kart-id` marker, and only when a
-  drive is added (skip it with `--no-marker`). No marker is ever written to
-  the system disk.
+  drive is added (skip it with `--no-marker`). Nothing is ever written to the
+  computer's own disk except the catalog in its own folder.
+- Boot, EFI and recovery partitions are never shown or touched.
 - Duplicate search only reports.
-- A journal for undoing file operations is already part of the catalog format,
-  ready for the reorganisation features below.
-
-## Roadmap
-
-- **v0.2** · Bulk renaming with templates (`{date}_{client}_{seq}`) with a
-  preview and an undo log
-- **v0.3** · Near-duplicates (visual fingerprints), RAW+JPEG pairs, document
-  version families with diffs, and folder merge / flatten suggestions
-  (dry run and undo)
-- **v0.4** · Bulk resize/convert/watermark, GPS stripping, and uploads to
-  WordPress (folder → gallery) and via rclone (S3, B2, Drive, …)
-- **v0.5** · Memory-card offload to two drives with checksums, backup status
-  ("this shoot exists on only one drive"), and drive health warnings
-- **v0.6** · "Before reinstall" backup to a drive or the cloud (restic/kopia),
-  with a restore wizard
-- **v0.7** · On-device photo understanding ("dog", "sunset", "suns" – in
-  Latvian and English too), so content is searchable offline; desktop search
-  integration (macOS Spotlight, Windows Search, KDE/GNOME search) for
-  unplugged drives
-- **v0.8** · Folder stores in the style of LightCraft: XMP sidecars or a hidden
-  per-folder store, relative paths so moved folders keep their metadata, and
-  conflict detection when another program changed a file
-- **v1.0** · Native desktop window (Wails) and signed installers, plugins, culling mode with XMP ratings,
-  Lightroom catalog awareness, QR labels for drives, local AI search
+- The future clean-up features will always show a dry run first and keep an
+  undo journal; that journal is already part of the catalog format.
+- The window app listens only on 127.0.0.1, on a random port, and needs a
+  per-session token, so other websites and other users of the computer can't
+  use it.
 
 ## Development
 
 ```sh
 go test ./...
 go build -o kart ./cmd/kart
+go build -o drive-atlas ./cmd/kart-gui
+packaging/build-release.sh <version>   # every download into dist/
 ```
 
-The code uses only the Go standard library: the terminal handling, EXIF
-reader, image previews and window app are built in. That keeps builds
-reproducible and each program around 7 MB. `packaging/build-release.sh <version>`
-builds every download into `dist/`.
-
-The window app listens only on 127.0.0.1, on a random port, and needs a
-per-session token, so other websites and other users of the computer can't
-use it.
+The code uses only the Go standard library: the terminal handling, EXIF reader,
+image previews and window app are built in. That keeps builds reproducible and
+each program around 7 MB.
 
 ```
 cmd/kart          terminal app and command-line interface
 cmd/kart-gui      window app launcher (no console window on Windows)
 internal/web      the window app: local server + embedded page
-packaging/        icons, macOS Info.plist, Linux .desktop + installer, release build script
-internal/catalog  on-disk catalog (drives, file lists, thumbnails, journal)
-internal/drives   volume listing per OS, .kart-id markers, fingerprints, watcher
+internal/catalog  on-disk catalog (drives, file lists, thumbnails, favorites, journal)
+internal/drives   volume listing per OS, .kart-id markers, fingerprints, home folders, watcher
 internal/scan     walking drives, metadata, preview generation
 internal/media    file kinds, EXIF/TIFF reader, embedded RAW previews, resizing
 internal/dupes    staged duplicate detection across drives
 internal/query    search language
 internal/tui      interactive terminal UI
 internal/term     raw terminal mode and key parsing (Unix + Windows)
+packaging/        icons, macOS Info.plist, Linux .desktop + installer, release build script
 ```
 
 ## License
