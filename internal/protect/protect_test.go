@@ -191,3 +191,51 @@ func TestReinstallBackupAndRestore(t *testing.T) {
 		t.Fatalf("damaged copy not detected: %+v", rr2)
 	}
 }
+
+func TestEncryptedBackupAndRestore(t *testing.T) {
+	home := t.TempDir()
+	write(t, filepath.Join(home, "Documents/thesis.docx"), "only here")
+	write(t, filepath.Join(home, ".ssh/id_ed25519"), "secret key material")
+	u := Unique{Folder: home, Paths: []string{"Documents/thesis.docx", ".ssh/id_ed25519"}, Files: 2}
+	dir := t.TempDir()
+	res, err := BackupEncrypted(u, dir, "a long password", nil)
+	if err != nil || res.Files != 2 || res.Failed != 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	raw, _ := os.ReadFile(res.File)
+	if strings.Contains(string(raw), "secret key material") || strings.Contains(string(raw), "thesis") {
+		t.Fatal("the backup is not encrypted")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "README – Drive Atlas backup.txt")); err != nil {
+		t.Fatal("no README next to the backup")
+	}
+	if _, err := RestoreEncrypted(res.File, t.TempDir(), "wrong password", nil); err == nil {
+		t.Fatal("a wrong password must fail")
+	}
+	newHome := t.TempDir()
+	write(t, filepath.Join(newHome, "Documents/thesis.docx"), "newer")
+	rr, err := RestoreEncrypted(res.File, newHome, "a long password", nil)
+	if err != nil || rr.Restored != 1 || rr.Kept != 1 || rr.Failed != 0 {
+		t.Fatalf("%+v %v", rr, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(newHome, ".ssh/id_ed25519")); string(b) != "secret key material" {
+		t.Fatal("not restored")
+	}
+	if b, _ := os.ReadFile(filepath.Join(newHome, "Documents/thesis.docx")); string(b) != "newer" {
+		t.Fatal("an existing file was overwritten")
+	}
+	if _, err := os.Stat(filepath.Join(newHome, "Drive Atlas restore – CHECKLIST.txt")); err != nil {
+		t.Fatal("checklist not restored")
+	}
+	// A damaged file is refused and nothing half-restored is left behind.
+	raw[len(raw)-40] ^= 0xff
+	os.WriteFile(res.File, raw, 0o600)
+	empty := t.TempDir()
+	if _, err := RestoreEncrypted(res.File, empty, "a long password", nil); err == nil {
+		t.Fatal("damage not noticed")
+	}
+	left, _ := filepath.Glob(filepath.Join(empty, "*", "*.kart-part"))
+	if len(left) != 0 {
+		t.Fatalf("partial files left: %v", left)
+	}
+}

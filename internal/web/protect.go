@@ -1,15 +1,18 @@
 package web
 
 import (
+	"bytes"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/plugins"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/protect"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/publish"
 )
 
 func (s *server) handleProtectStatus(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +155,7 @@ func (s *server) handleReinstallCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleReinstallBackup(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Drive, Folder string }
+	var req struct{ Drive, Folder, Password, Remote string }
 	if err := readJSON(r, &req); err != nil {
 		fail(w, 400, "bad request")
 		return
@@ -160,6 +163,10 @@ func (s *server) handleReinstallBackup(w http.ResponseWriter, r *http.Request) {
 	u, err := s.homeUnique()
 	if err != nil {
 		fail(w, 409, err.Error())
+		return
+	}
+	if req.Remote != "" || req.Password != "" {
+		s.reinstallEncrypted(w, u, req.Drive, req.Folder, req.Password, req.Remote)
 		return
 	}
 	if req.Drive == u.DriveID {
@@ -180,8 +187,55 @@ func (s *server) handleReinstallBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, res)
 }
 
+func (s *server) reinstallEncrypted(w http.ResponseWriter, u protect.Unique, drive, folder, password, remote string) {
+	if len(password) < 8 {
+		fail(w, 400, "use a password of at least 8 characters")
+		return
+	}
+	var dir string
+	if remote == "" {
+		if drive == u.DriveID {
+			fail(w, 409, "choose another drive: a backup on the computer's own disk is lost with the reinstall")
+			return
+		}
+		ts, err := s.targets([]struct{ Drive, Folder string }{{drive, folder}})
+		if err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		dir = filepath.Join(ts[0].Root, filepath.FromSlash(ts[0].Folder))
+	} else {
+		if _, ok := publish.RcloneAvailable(); !ok {
+			fail(w, 409, "rclone is not installed: get it from rclone.org and run “rclone config” once")
+			return
+		}
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+		dir = filepath.Join(cache, "drive-atlas", "outgoing")
+	}
+	res, err := protect.BackupEncrypted(u, dir, password, nil)
+	if err != nil {
+		fail(w, 422, err.Error())
+		return
+	}
+	out := map[string]any{"file": res.File, "files": res.Files, "bytes": res.Bytes, "failed": res.Failed, "errors": res.Errors}
+	if remote != "" {
+		var log bytes.Buffer
+		if err := publish.Rclone(res.File, remote, &log); err != nil {
+			fail(w, 422, "upload failed (the encrypted file is still at "+res.File+"): "+err.Error())
+			return
+		}
+		_ = os.Remove(res.File)
+		out["uploaded"] = remote + "/" + filepath.Base(res.File)
+	}
+	writeJSON(w, out)
+}
+
 func (s *server) handleReinstallRestore(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Dir string }
+	var req struct{ Dir, Password string }
 	if err := readJSON(r, &req); err != nil {
 		fail(w, 400, "bad request")
 		return
@@ -196,7 +250,12 @@ func (s *server) handleReinstallRestore(w http.ResponseWriter, r *http.Request) 
 		fail(w, 500, err.Error())
 		return
 	}
-	res, err := protect.Restore(dir, home, nil)
+	var res protect.RestoreResult
+	if strings.HasSuffix(strings.ToLower(dir), ".kartbak") {
+		res, err = protect.RestoreEncrypted(dir, home, req.Password, nil)
+	} else {
+		res, err = protect.Restore(dir, home, nil)
+	}
 	if err != nil {
 		fail(w, 422, err.Error())
 		return

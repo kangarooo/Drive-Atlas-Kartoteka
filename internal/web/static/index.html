@@ -1222,9 +1222,13 @@ async function renderProtect() {
   const rb = el("div", { class: "group form orgform" }, el("div", { class: "h" }, el("span", {}, "Before reinstalling this computer")),
     el("div", { class: "hint" }, "Finds the files in your home folder that no other drive has, and copies them – with a list of your programs and a checklist – to a drive. Caches and other rebuildable folders are left out."),
     el("div", { class: "btns" }, el("button", { onclick: runReCheck }, "What is only on this computer?")), el("div", { id: "reOut" }),
-    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Back up to drive and folder"), el("div", { class: "row0" }, dsel(R.to = R.to || { folder: "Reinstall backup" }, "choose…"), inp(R.to, "folder")))),
+    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Back up to drive and folder"), el("div", { class: "row0" }, dsel(R.to = R.to || { folder: "Reinstall backup" }, "choose…"), inp(R.to, "folder"))),
+      el("div", {}, el("label", {}, "…or online with rclone (optional)"), inp(R, "remote", { placeholder: "e.g. b2:backups – encrypted before it leaves" }))),
+    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Password to encrypt it (optional on a drive, needed online)"), el("input", { type: "password", id: "rePw", autocomplete: "new-password" })),
+      el("div", {}, el("label", {}, "Password again"), el("input", { type: "password", id: "rePw2", autocomplete: "new-password" }))),
     el("div", { class: "btns" }, el("button", { class: "primary", onclick: runReBackup }, "Back up")),
-    el("label", {}, "Restore from a backup folder (after reinstalling)"), inp(R, "dir", { placeholder: "the folder with manifest.json" }),
+    el("label", {}, "Restore from a backup folder or .kartbak file (after reinstalling)"), inp(R, "dir", { placeholder: "the folder with manifest.json, or the .kartbak file" }),
+    el("input", { type: "password", id: "reRestorePw", placeholder: "password (for a .kartbak file)", autocomplete: "off", style: "margin-top:6px" }),
     el("div", { class: "btns" }, el("button", { onclick: runReRestore }, "Restore into my home folder")), el("div", { id: "reOut2" }));
   P.re = R;
   main.append(rb);
@@ -1255,10 +1259,22 @@ async function runReCheck() {
 }
 async function runReBackup() {
   const R = S.prot.re, out = $("#reOut");
-  if (!R.to.drive) return toast("Choose a drive for the backup");
+  const pw = $("#rePw").value, pw2 = $("#rePw2").value, remote = (R.remote || "").trim();
+  if (!R.to.drive && !remote) return toast("Choose a drive, or an rclone remote, for the backup");
+  if (remote && !pw) return toast("An online backup needs a password");
+  if (pw !== pw2) return toast("The two passwords differ");
+  if (pw && pw.length < 8) return toast("Use a password of at least 8 characters");
+  if (pw && !confirm("Keep this password somewhere safe – not only on this computer. Without it the backup can't be opened.")) return;
   out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
   try {
-    const r = await api("/api/protect/reinstall/backup", { drive: R.to.drive, folder: R.to.folder || "" });
+    const r = await api("/api/protect/reinstall/backup", { drive: R.to.drive || "", folder: R.to.folder || "", password: pw, remote });
+    $("#rePw").value = ""; $("#rePw2").value = "";
+    if (r.file) {
+      R.dir = r.uploaded ? "" : r.file;
+      out.replaceChildren(el("div", { class: r.failed ? "note warn" : "note" }, `✔ ${r.files} files (${size(r.bytes)}) encrypted` +
+        (r.uploaded ? ` and uploaded to ${r.uploaded}.` : ` into ${r.file}.`) + " The checklist and program list are inside."));
+      return;
+    }
     R.dir = r.folder;
     out.replaceChildren(el("div", { class: r.failed ? "note warn" : "note" }, `✔ ${r.copied} files copied (${size(r.bytes)}), ${r.present} already there, ${r.failed} failed → ${r.folder}. Read CHECKLIST.txt there before you reinstall.`),
       (r.errors || []).length ? el("pre", { class: "diff" }, r.errors.slice(0, 50).map(x => el("div", { class: "del" }, x))) : "");
@@ -1269,7 +1285,8 @@ async function runReRestore() {
   if (!confirm("Copy the backup into your home folder? Files that are already there are left alone.")) return;
   out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
   try {
-    const r = await api("/api/protect/reinstall/restore", { dir: R.dir || "" });
+    const r = await api("/api/protect/reinstall/restore", { dir: R.dir || "", password: $("#reRestorePw").value });
+    $("#reRestorePw").value = "";
     out.replaceChildren(el("div", { class: "note" }, `✔ ${r.restored} restored, ${r.present} already there, ${r.kept} left alone (a different file was there), ${r.failed} failed.`));
   } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
 }

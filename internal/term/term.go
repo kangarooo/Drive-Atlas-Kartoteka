@@ -4,6 +4,7 @@
 package term
 
 import (
+	"errors"
 	"os"
 	"unicode/utf8"
 )
@@ -139,6 +140,46 @@ func ReadKeys(ch chan<- string) {
 		}
 		for _, k := range ParseKeys(buf[:n]) {
 			ch <- k
+		}
+	}
+}
+
+// ReadPassword asks for a password on the terminal without showing it.
+func ReadPassword(prompt string) (string, error) {
+	if !isTerminal(os.Stdin) {
+		return "", errors.New("no terminal to ask for a password")
+	}
+	os.Stdout.WriteString(prompt)
+	st, err := MakeRaw()
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		st.Restore()
+		os.Stdout.WriteString("\r\n")
+	}()
+	var pw []rune
+	buf := make([]byte, 64)
+	for {
+		n, err := os.Stdin.Read(buf)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range string(buf[:n]) {
+			switch r {
+			case '\r', '\n':
+				return string(pw), nil
+			case 3: // Ctrl+C
+				return "", errors.New("cancelled")
+			case 127, 8:
+				if len(pw) > 0 {
+					pw = pw[:len(pw)-1]
+				}
+			default:
+				if r >= 32 {
+					pw = append(pw, r)
+				}
+			}
 		}
 	}
 }
