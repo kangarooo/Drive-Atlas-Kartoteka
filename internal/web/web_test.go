@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
 )
@@ -90,4 +93,86 @@ func TestListAndSearch(t *testing.T) {
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "shelf B") {
 		t.Fatalf("open offline: %d %s", w.Code, w.Body)
 	}
+}
+
+func post(s *server, target, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", target, strings.NewReader(body))
+	req.Host = s.host
+	req.Header.Set("X-Kart-Token", "tok")
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, req)
+	return w
+}
+
+func TestAddHomeFolders(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := os.MkdirAll(filepath.Join(home, "Pictures"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "Pictures", "a.jpg"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, st := testServer(t)
+
+	// The home folder is offered until it is catalogued.
+	var dr struct{ Volumes []volumeJSON }
+	_ = json.Unmarshal(do(s, "GET", "/api/drives", "tok", s.host).Body.Bytes(), &dr)
+	offered := false
+	for _, v := range dr.Volumes {
+		offered = offered || v.Home
+	}
+	if !offered {
+		t.Fatalf("home folder not offered: %+v", dr.Volumes)
+	}
+
+	w := post(s, "/api/add", `{"mount":"~","label":"This computer","thumbs":"none"}`)
+	if w.Code != 200 {
+		t.Fatalf("add ~: %d %s", w.Code, w.Body)
+	}
+	waitScan(t, s)
+	w = post(s, "/api/add", `{"folder":"~/Pictures","label":"Photos","thumbs":"none"}`)
+	if w.Code != 200 {
+		t.Fatalf("add ~/Pictures: %d %s", w.Code, w.Body)
+	}
+	waitScan(t, s)
+	if w := post(s, "/api/add", `{"folder":"/etc"}`); w.Code != 400 {
+		t.Fatalf("folder outside home: %d %s", w.Code, w.Body)
+	}
+
+	n := 0
+	for _, d := range st.Drives() {
+		if d.Folder == "" {
+			continue
+		}
+		n++
+		if d.Label == "Photos" && d.FileCount != 1 {
+			t.Fatalf("Photos scanned %d files", d.FileCount)
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d folder entries, want 2", n)
+	}
+	dr.Volumes = nil
+	_ = json.Unmarshal(do(s, "GET", "/api/drives", "tok", s.host).Body.Bytes(), &dr)
+	for _, v := range dr.Volumes {
+		if v.Home {
+			t.Fatal("home folder still offered after adding it")
+		}
+	}
+}
+
+func waitScan(t *testing.T, s *server) {
+	t.Helper()
+	for i := 0; i < 500; i++ {
+		s.mu.Lock()
+		done := s.scanning == nil || s.scanning.Done
+		s.mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("scan did not finish")
 }

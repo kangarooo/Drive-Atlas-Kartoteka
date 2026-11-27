@@ -102,27 +102,6 @@ func IsOSPartition(v Volume) bool {
 	return false
 }
 
-// Home describes the user's home folder as a place to catalogue: the
-// system volume it lives on and its path relative to that volume.
-func Home() (Volume, string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return Volume{}, "", err
-	}
-	vol, err := ResolveMount(home)
-	if err != nil {
-		return Volume{}, "", err
-	}
-	rel, err := filepath.Rel(vol.MountPoint, home)
-	if err != nil {
-		return Volume{}, "", err
-	}
-	if rel == "." {
-		rel = ""
-	}
-	return vol, filepath.ToSlash(rel), nil
-}
-
 // MarkerName is the file written at the root of catalogued drives.
 const MarkerName = ".kart-id"
 
@@ -191,8 +170,13 @@ type Match struct {
 // Identify matches connected volumes against the catalog drives.
 func Identify(vols []Volume, known []catalog.Drive) []Match {
 	byID := map[string]catalog.Drive{}
+	var volumeDrives []catalog.Drive
 	for _, d := range known {
+		if d.Folder != "" {
+			continue // folders on a computer's own disk are matched by path
+		}
 		byID[d.ID] = d
+		volumeDrives = append(volumeDrives, d)
 	}
 	seenMarker := map[string]bool{}
 	out := make([]Match, 0, len(vols))
@@ -212,7 +196,7 @@ func Identify(vols []Volume, known []catalog.Drive) []Match {
 			}
 		}
 		if m.Drive == nil && !m.Clone {
-			if d := matchFingerprint(v, known); d != nil {
+			if d := matchFingerprint(v, volumeDrives); d != nil {
 				m.Drive = d
 				m.By = "fingerprint"
 			}
@@ -302,8 +286,8 @@ func RegisterAmong(store *catalog.Store, v Volume, others []Volume, label string
 	}
 
 	warning := ""
-	if v.System {
-		noMarker = true // never write to the root of the OS disk
+	if OwnDisk(v) {
+		noMarker = true // never write to the root of the OS disk or the home partition
 	}
 	if !noMarker && (m.Marker == nil || m.Marker.ID != d.ID || m.Clone || (label != "" && m.Marker.Label != label)) {
 		created := time.Now()
@@ -353,10 +337,30 @@ func Connected(store *catalog.Store) (map[string]Volume, []Match, error) {
 	}
 	matches := Identify(vols, store.Drives())
 	online := map[string]Volume{}
-	for _, m := range matches {
+	for i := range matches {
+		m := &matches[i]
 		if m.Drive != nil {
+			migrateFolder(store, m.Drive, m.Volume)
+			if m.Drive.Folder != "" {
+				m.Drive = nil // now a folder entry, added below
+				continue
+			}
 			online[m.Drive.ID] = m.Volume
 		}
+	}
+	// Folders on this computer's own disk are online whenever they exist.
+	host := hostname()
+	for _, d := range store.Drives() {
+		if d.Folder == "" || !onThisComputer(d, host) {
+			continue
+		}
+		if st, err := os.Stat(d.Folder); err != nil || !st.IsDir() {
+			continue
+		}
+		d := d
+		v := folderVolumeIn(vols, d.Folder)
+		online[d.ID] = v
+		matches = append(matches, Match{Volume: v, Drive: &d, By: "folder"})
 	}
 	return online, matches, nil
 }

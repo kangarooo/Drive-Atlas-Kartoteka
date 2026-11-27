@@ -60,7 +60,7 @@ func listVolumes() ([]Volume, error) {
 		if !linuxRealFS[fstype] {
 			continue
 		}
-		if root != "/" { // bind mount of a sub-directory
+		if root != "/" && !subvolumeRoot(fstype, mp) { // bind mount of a sub-directory
 			continue
 		}
 		skip := false
@@ -99,6 +99,14 @@ func listVolumes() ([]Volume, error) {
 		out = append(out, v)
 	}
 	return out, sc.Err()
+}
+
+// subvolumeRoot reports mounts whose root is not "/" but that are still real
+// volumes: btrfs/bcachefs subvolumes (Fedora, openSUSE and others mount / and
+// /home as subvolumes "/root", "/@", "/@home"), and the root file system of a
+// container or WSL.
+func subvolumeRoot(fstype, mp string) bool {
+	return fstype == "btrfs" || fstype == "bcachefs" || mp == "/"
 }
 
 // linkMap maps resolved device paths to the names of the symlinks pointing

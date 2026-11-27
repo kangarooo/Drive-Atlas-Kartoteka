@@ -126,6 +126,15 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 	}
 
 	rootDev, haveDev := deviceID(st)
+	// Never catalogue the catalog itself (it lives in the home folder).
+	ownDir := ""
+	if store.Home != "" {
+		if r, err := filepath.EvalSymlinks(store.Home); err == nil {
+			ownDir = filepath.Clean(r)
+		} else {
+			ownDir = filepath.Clean(store.Home)
+		}
+	}
 	var entries []catalog.Entry
 	photosByDir := map[string][]int{} // dir -> indices into entries
 	var files, bytes int64
@@ -154,6 +163,9 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 		}
 		if de.Type()&fs.ModeSymlink != 0 {
 			return nil // don't follow links: they may point off the drive
+		}
+		if de.IsDir() && ownDir != "" && filepath.Clean(p) == ownDir {
+			return fs.SkipDir
 		}
 		info, err := de.Info()
 		if err != nil {

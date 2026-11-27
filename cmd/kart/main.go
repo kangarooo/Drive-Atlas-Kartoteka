@@ -231,18 +231,13 @@ func cmdDrives(st *catalog.Store, args []string) error {
 		}
 	}
 	var fresh []drives.Match
-	homeHint := false
 	for _, m := range matches {
-		if m.Drive == nil {
-			if m.Volume.System {
-				homeHint = true // offered as the home folder only
-				continue
-			}
+		if m.Drive == nil && !drives.OwnDisk(m.Volume) {
 			fresh = append(fresh, m)
 		}
 	}
-	if homeHint && len(ds) == 0 {
-		fmt.Println("\nThis computer: catalogue your home folder with  kart add ~ --label \"This computer\"")
+	if !drives.HomeCatalogued(st) {
+		fmt.Println("\nThis computer: catalogue your home folder with  kart add ~   (or a folder in it:  kart add ~/Pictures)")
 	}
 	if len(fresh) > 0 {
 		fmt.Println()
@@ -296,13 +291,18 @@ func cmdAdd(st *catalog.Store, args []string) error {
 	if len(pos) != 1 {
 		return errors.New("usage: kart add <path> [--label L] [--location L] [--no-marker] [--thumbs cover|all|none]")
 	}
-	target, err := filepath.Abs(pos[0])
+	target, err := drives.ExpandPath(pos[0])
 	if err != nil {
 		return err
 	}
+	scanOpt := scan.Options{Thumbs: scan.ThumbMode(*thumbs), Hash: *hash, NoExif: *noExif, SkipHidden: *skipHidden}
 	vol, err := drives.ResolveMount(target)
-	if err != nil {
-		return err
+	if err != nil || drives.OwnDisk(vol) {
+		// This computer's own disk: catalogue the folder on its own.
+		if *whole {
+			return errors.New("--whole can't be used on this computer's own disk; add your home folder (kart add ~) or a folder inside it")
+		}
+		return addFolder(st, target, *label, *location, *role, *noScan, scanOpt)
 	}
 	d, warn, err := drives.Register(st, vol, *label, *noMarker)
 	if err != nil {
@@ -333,9 +333,32 @@ func cmdAdd(st *catalog.Store, args []string) error {
 		}
 	}
 	d, _ = st.Drive(d.ID)
-	return doScan(st, d, vol, sub, scan.Options{
-		Thumbs: scan.ThumbMode(*thumbs), Hash: *hash, NoExif: *noExif, SkipHidden: *skipHidden,
-	})
+	return doScan(st, d, vol, sub, scanOpt)
+}
+
+// addFolder catalogues the home folder or a folder inside it as its own
+// entry. Nothing is written to this computer's disk.
+func addFolder(st *catalog.Store, target, label, location, role string, noScan bool, opt scan.Options) error {
+	d, err := drives.AddFolder(st, target, label)
+	if err != nil {
+		return err
+	}
+	if location != "" || role != "" {
+		_ = st.UpdateDrive(d.ID, func(dd *catalog.Drive) {
+			if location != "" {
+				dd.Location = location
+			}
+			if role != "" {
+				dd.Role = role
+			}
+		})
+	}
+	fmt.Printf("Added %s (folder %s on this computer, id %s)\n", color(d.Label, "\x1b[1m"), d.Folder, d.ID)
+	if noScan {
+		return nil
+	}
+	d, _ = st.Drive(d.ID)
+	return doScan(st, d, drives.FolderVolume(d.Folder), "", opt)
 }
 
 func cmdScan(st *catalog.Store, args []string) error {
@@ -768,16 +791,25 @@ func cmdInfo(st *catalog.Store, args []string) error {
 	kv("Capacity", format.USize(d.Capacity))
 	kv("FS", d.FSType)
 	kv("Scanned", format.Ago(d.LastScan))
-	kv("Folder", d.ScanRoot)
+	if d.Folder != "" {
+		kv("Folder", d.Folder+" (on "+d.Host+")")
+	} else {
+		kv("Folder", d.ScanRoot)
+	}
 	kv("UUID", d.UUID)
 	kv("Hardware", d.HardwareID)
 	ident := "fingerprint"
 	if d.HasMarker {
 		ident = drives.MarkerName + " marker"
 	}
+	if d.Folder != "" {
+		ident = "folder path on this computer (nothing written there)"
+	}
 	kv("Identity", ident)
 	kv("Previews", d.ThumbMode)
-	if d.NoAutoSync {
+	if d.Folder != "" {
+		kv("Auto-sync", "off for folders on this computer – rescan with `kart scan`")
+	} else if d.NoAutoSync {
 		kv("Auto-sync", "off")
 	} else {
 		kv("Auto-sync", "on (when plugged in, in the app or `kart watch --sync`)")
@@ -860,7 +892,7 @@ func cmdWatch(st *catalog.Store, args []string) error {
 				if known && *sync {
 					for id, v := range online {
 						d, ok := st.Drive(id)
-						if v.MountPoint == e.Volume.MountPoint && ok && !d.NoAutoSync && d.Role != "system" {
+						if v.MountPoint == e.Volume.MountPoint && ok && !d.NoAutoSync && d.Role != "system" && d.Folder == "" {
 							_ = doScan(st, d, v, d.ScanRoot, scan.Options{})
 						}
 					}

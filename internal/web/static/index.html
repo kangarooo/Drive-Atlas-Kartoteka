@@ -192,6 +192,7 @@ dialog h3 { margin: 0 0 4px; }
   <form method="dialog" class="form" id="formAdd">
     <h3>Add drive</h3>
     <div class="hint" id="addInfo"></div>
+    <div id="addFolderRow"><label>Folder on this computer (your home folder or a folder inside it)</label><input type="text" id="addFolder" placeholder="~/Pictures"></div>
     <label>Label</label><input type="text" id="addLabel" required>
     <label>Where is it kept? (optional)</label><input type="text" id="addLoc" placeholder="e.g. shelf B, office drawer">
     <label>Previews</label>
@@ -354,14 +355,18 @@ function renderSide() {
         el("div", { class: "meta" }, el("div", { class: "name" }, d.label), el("div", { class: "sub" }, sub))));
     }
   }
-  if (S.volumes.length) {
-    side.append(el("div", { class: "sect" }, "Connected, not added"));
+  side.append(el("div", { class: "sect" }, "Connected, not added"));
+  {
     for (const v of S.volumes) {
       side.append(el("div", { class: "drive new", title: v.home ? "Catalogue your home folder (only that folder is scanned)" : "Click to add this drive", onclick: () => addDialog(v) },
         el("span", { class: "dot", style: "background: var(--warn)" }),
         el("div", { class: "meta" }, el("div", { class: "name" }, "+ " + v.label),
           el("div", { class: "sub" }, v.home ? `only ${v.fsType} · nothing is written here` : `${v.mount} · ${size(v.capacity)} ${v.fsType}`))));
     }
+    side.append(el("div", { class: "drive new", title: "Catalogue a folder from your home folder, e.g. ~/Pictures", onclick: () => addDialog({ folder: true }) },
+      el("span", { class: "dot", style: "background: var(--warn)" }),
+      el("div", { class: "meta" }, el("div", { class: "name" }, "+ A folder on this computer…"),
+        el("div", { class: "sub" }, "e.g. ~/Pictures · nothing is written there"))));
   }
 }
 
@@ -718,15 +723,20 @@ async function rescan(d) {
   catch (e) { toast("⚠ " + e.message); }
 }
 function addDialog(v) {
-  $("#addInfo").textContent = v.home ? `Only your home folder (${v.fsType}) is scanned – not the system. Nothing is written to this disk.` :
+  const own = v.home || v.folder;
+  $("#addInfo").textContent = v.folder ? "Only this folder is scanned. Nothing is written to this computer's disk." :
+    v.home ? `Only your home folder (${v.fsType}) is scanned – not the system. Nothing is written to this disk.` :
     `${v.mount} · ${size(v.capacity)} · ${v.fsType}`;
-  $("#addNoMarker").closest(".check").style.display = v.home ? "none" : "";
-  $("#addLabel").value = v.home ? "This computer" : v.label; $("#addLoc").value = ""; $("#addThumbs").value = "cover"; $("#addNoMarker").checked = false;
+  $("#addNoMarker").closest(".check").style.display = own ? "none" : "";
+  $("#addFolderRow").style.display = v.folder ? "" : "none";
+  $("#addFolder").value = v.folder ? "~/Pictures" : ""; $("#addFolder").required = !!v.folder;
+  $("#addLabel").value = v.home ? "This computer" : v.folder ? "" : v.label; $("#addLabel").required = !v.folder;
+  $("#addLoc").value = ""; $("#addThumbs").value = "cover"; $("#addNoMarker").checked = false;
   const dlg = $("#dlgAdd");
   dlg.onclose = async () => {
     if (dlg.returnValue !== "ok") return;
     try {
-      const r = await api("/api/add", { mount: v.mount, label: $("#addLabel").value, location: $("#addLoc").value,
+      const r = await api("/api/add", { mount: v.mount || "", folder: v.folder ? $("#addFolder").value : "", label: $("#addLabel").value, location: $("#addLoc").value,
         thumbs: $("#addThumbs").value, noMarker: $("#addNoMarker").checked });
       if (r.warning) toast("⚠ " + r.warning); else toast("Added – scanning now");
       await loadDrives(); openDir(r.id, "");

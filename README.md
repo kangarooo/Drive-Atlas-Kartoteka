@@ -49,8 +49,10 @@ It runs on **Windows, macOS and Linux** in two forms that share one catalog:
 - **Favorites.** Star files and folders (with a note) so they're quick to find
   again, even on unplugged drives.
 - **Safe by default.** Boot, EFI and recovery partitions are never shown. The
-  computer's own disk is offered only as "This computer – home folder", and
-  nothing is ever written to it.
+  computer's own disk (and a separate `/home` partition) is offered only as
+  "This computer – home folder", plus any folder inside your home folder
+  (`~/Pictures`, `~/Documents`, …). Each folder is its own catalog entry, so
+  you can add several. Nothing is ever written to this disk.
 - **Previews.** One cover picture per folder by default (a frame from the
   middle of the folder, since the first is often a test shot), or a small
   preview for every photo with `--thumbs all`, or **large previews** (1024 px)
@@ -112,6 +114,8 @@ kart drives                                   # what's connected, what's catalog
 kart add /Volumes/WD_PASSPORT --label "Weddings 2024 – SSD #3" --location "shelf B"
 kart add E:\ --label "Archive 2023" --thumbs all   # Windows, previews for every photo
 kart add /media/janis/EOS_DIGITAL --no-marker      # camera card: don't write to it
+kart add ~                                    # this computer's home folder
+kart add ~/Pictures --label "Photos on laptop"     # or just one folder in it
 kart                                          # open the interactive UI
 ```
 
@@ -146,6 +150,11 @@ kart dupes
 
 If `kart add` is given a folder instead of the drive root, only that folder is
 scanned. Add `--whole` to scan the entire drive.
+
+On this computer's own disk only your home folder and folders inside it can be
+added (`kart add ~`, `kart add ~/Pictures`); each becomes its own entry,
+shown as online on this computer only. `--whole` is refused there. In the
+window app use *+ A folder on this computer…*.
 
 ### Search syntax
 

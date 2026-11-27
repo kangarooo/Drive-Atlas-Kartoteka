@@ -50,7 +50,13 @@ type Drive struct {
 	FreeBytes  uint64    `json:"freeBytes,omitempty"`  // free space at last sight
 	ThumbMode  string    `json:"thumbMode,omitempty"`  // previews kept: none, cover, all, large
 	NoAutoSync bool      `json:"noAutoSync,omitempty"` // don't rescan automatically when connected
-	CreatedAt  time.Time `json:"createdAt"`
+	// Folder is set for a folder on this computer's own disk (the home folder
+	// or a folder inside it) catalogued on its own: the absolute path of the
+	// folder, which then acts as the "drive root". Nothing is written there.
+	Folder string `json:"folder,omitempty"`
+	// Host is the computer a Folder entry belongs to; elsewhere it is offline.
+	Host      string    `json:"host,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // Entry is one file or folder on a drive. Paths are always slash-separated

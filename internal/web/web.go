@@ -385,7 +385,7 @@ func (s *server) refresh(force bool) {
 // off for that drive or the drive is the whole system disk.
 func (s *server) enqueueLocked(id string) {
 	d, ok := s.store.Drive(id)
-	if !ok || d.NoAutoSync || d.LastScan.IsZero() || d.Role == "system" {
+	if !ok || d.NoAutoSync || d.LastScan.IsZero() || d.Role == "system" || d.Folder != "" {
 		return
 	}
 	for _, q := range s.queue {
@@ -602,14 +602,14 @@ func (s *server) handleDrives(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.SliceStable(out.Drives, func(i, j int) bool { return out.Drives[i].Online && !out.Drives[j].Online })
+	if home, err := drives.HomeDir(); err == nil && !drives.HomeCatalogued(s.store) {
+		hv := drives.FolderVolume(home)
+		out.Volumes = append(out.Volumes, volumeJSON{Mount: "~", Label: "This computer – home folder",
+			Capacity: hv.Capacity, Free: hv.Free, FSType: home, Home: true})
+	}
 	for _, v := range unknown {
-		if v.System {
-			// The OS disk is offered only as "your home folder", never whole.
-			if hv, sub, err := drives.Home(); err == nil && hv.MountPoint == v.MountPoint {
-				out.Volumes = append(out.Volumes, volumeJSON{Mount: "~", Label: "This computer – home folder",
-					Capacity: v.Capacity, Free: v.Free, FSType: "/" + sub, Home: true})
-			}
-			continue
+		if drives.OwnDisk(v) {
+			continue // the computer's own disk is catalogued folder by folder only
 		}
 		out.Volumes = append(out.Volumes, volumeJSON{Mount: v.MountPoint, Label: v.Display(), Capacity: v.Capacity,
 			Free: v.Free, FSType: v.FSType, System: v.System, Removable: v.Removable})
@@ -1037,14 +1037,19 @@ func (s *server) handleAdd(w http.ResponseWriter, r *http.Request) {
 		Location string `json:"location"`
 		NoMarker bool   `json:"noMarker"`
 		Thumbs   string `json:"thumbs"`
+		Folder   string `json:"folder"` // a folder on this computer: "~", "~/Pictures", or an absolute path
 	}
 	if err := readJSON(r, &req); err != nil {
 		fail(w, 400, "bad request")
 		return
 	}
 	s.refresh(true)
-	if req.Mount == "~" {
-		s.addHome(w, req.Label, req.Location, thumbMode(req.Thumbs))
+	if req.Folder != "" || req.Mount == "~" {
+		f := req.Folder
+		if f == "" {
+			f = "~"
+		}
+		s.addFolder(w, f, req.Label, req.Location, thumbMode(req.Thumbs))
 		return
 	}
 	s.mu.Lock()
@@ -1226,41 +1231,31 @@ func (s *server) handleFavorite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
-// addHome catalogues the user's home folder on the system disk. No marker
-// is written to the system disk; it is recognised by its fingerprint.
-func (s *server) addHome(w http.ResponseWriter, label, location string, tm scan.ThumbMode) {
-	vol, sub, err := drives.Home()
-	if err != nil {
-		fail(w, 500, err.Error())
-		return
-	}
+// addFolder catalogues the home folder, or a folder inside it, as its own
+// entry. Nothing is written to the computer's own disk.
+func (s *server) addFolder(w http.ResponseWriter, folder, label, location string, tm scan.ThumbMode) {
 	label = strings.TrimSpace(label)
-	if label == "" || label == "This computer – home folder" {
-		host, _ := os.Hostname()
-		label = "This computer"
-		if host != "" {
-			label += " (" + host + ")"
-		}
+	if label == "This computer – home folder" || label == "This computer" {
+		label = ""
 	}
-	d, _, err := drives.Register(s.store, vol, label, true)
+	d, err := drives.AddFolder(s.store, folder, label)
 	if err != nil {
-		fail(w, 500, err.Error())
+		fail(w, 400, err.Error())
 		return
 	}
-	_ = s.store.UpdateDrive(d.ID, func(dd *catalog.Drive) {
-		dd.ScanRoot = sub
-		dd.Role = "system"
-		if loc := strings.TrimSpace(location); loc != "" {
-			dd.Location = loc
-		}
-	})
+	if loc := strings.TrimSpace(location); loc != "" {
+		_ = s.store.UpdateDrive(d.ID, func(dd *catalog.Drive) { dd.Location = loc })
+	}
+	s.mu.Lock()
+	s.views = map[string]*view{}
+	s.mu.Unlock()
 	s.refresh(true)
 	d, _ = s.store.Drive(d.ID)
 	if tm == "" {
 		tm = scan.ThumbsCover
 	}
 	warn := ""
-	if err := s.startScan(d, vol, tm); err != nil {
+	if err := s.startScan(d, drives.FolderVolume(d.Folder), tm); err != nil {
 		warn = err.Error()
 	}
 	writeJSON(w, map[string]string{"id": d.ID, "warning": warn})
