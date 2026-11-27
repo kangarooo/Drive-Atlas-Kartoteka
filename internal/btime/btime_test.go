@@ -14,9 +14,11 @@ func TestGet(t *testing.T) {
 	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Changing the modified time must not change the creation time.
-	old := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
-	_ = os.Chtimes(p, old, old)
+	// Changing the modified time must not change the creation time. (Use a
+	// later time: macOS moves the creation time back when a modified time
+	// before it is set.)
+	later := time.Now().Add(48 * time.Hour)
+	_ = os.Chtimes(p, later, later)
 	fi, _ := os.Lstat(p)
 	bt, ok := Get(p, fi)
 	if !ok {
