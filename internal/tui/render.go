@@ -392,6 +392,14 @@ func (a *app) renderPreview(w, h int) []string {
 		if it == nil {
 			return nil
 		}
+		if it.volume != nil && it.volume.MountPoint == "~" {
+			add("This computer – home folder", cBold+cYellow)
+			add("Only "+it.volume.Device+" is scanned, not the system.", cDim)
+			add("Nothing is written to this disk.", cDim)
+			add("", "")
+			add("Press Enter to add it.", cGreen)
+			return lines
+		}
 		if it.volume != nil {
 			v := it.volume
 			add(v.Display(), cBold+cYellow)

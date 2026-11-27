@@ -194,6 +194,15 @@ func (a *app) refreshDrives(touch bool) {
 	a.unknown = nil
 	for _, m := range matches {
 		if m.Drive == nil {
+			if m.Volume.System {
+				// Offer the OS disk only as the home folder.
+				if hv, sub, err := drives.Home(); err == nil && hv.MountPoint == m.Volume.MountPoint {
+					v := m.Volume
+					v.MountPoint, v.Label, v.Device = "~", "This computer – home folder", "/"+sub
+					a.unknown = append(a.unknown, v)
+				}
+				continue
+			}
 			a.unknown = append(a.unknown, m.Volume)
 		}
 	}
@@ -266,6 +275,13 @@ func (a *app) pollDrives() {
 		}
 		if e.Connected {
 			msgs = append(msgs, "🔌 connected: "+name)
+			// Bring the catalog of a known drive up to date in the background.
+			for _, d := range a.drives {
+				if v, ok := a.online[d.ID]; ok && v.MountPoint == e.Volume.MountPoint &&
+					!d.NoAutoSync && d.Role != "system" && !d.LastScan.IsZero() && a.scanning == "" {
+					a.startScan(d)
+				}
+			}
 		} else {
 			msgs = append(msgs, "⏏ disconnected: "+name+" (still browsable offline)")
 		}
@@ -737,6 +753,25 @@ func (a *app) promptLocation(d catalog.Drive) {
 }
 
 func (a *app) addVolume(v drives.Volume) {
+	if v.MountPoint == "~" {
+		a.startInput("Label for your home folder: ", "This computer", func(s string) {
+			hv, sub, err := drives.Home()
+			if err != nil {
+				a.setStatus("Could not find your home folder: " + err.Error())
+				return
+			}
+			d, _, err := drives.Register(a.store, hv, strings.TrimSpace(s), true)
+			if err != nil {
+				a.setStatus("Could not add: " + err.Error())
+				return
+			}
+			_ = a.store.UpdateDrive(d.ID, func(dd *catalog.Drive) { dd.ScanRoot, dd.Role = sub, "system" })
+			a.refreshDrives(true)
+			d, _ = a.store.Drive(d.ID)
+			a.startScan(d)
+		})
+		return
+	}
 	a.startInput("Label for "+v.Display()+": ", v.Display(), func(s string) {
 		d, warn, err := drives.Register(a.store, v, strings.TrimSpace(s), false)
 		if err != nil {

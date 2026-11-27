@@ -95,3 +95,31 @@ func TestListDoesNotFail(t *testing.T) {
 		t.Skip("volume listing unsupported here:", err)
 	}
 }
+
+func TestIsOSPartition(t *testing.T) {
+	hidden := []Volume{
+		{MountPoint: "/boot", Label: "kubuntu_boot", FSType: "ext4", Capacity: 2 << 30},
+		{MountPoint: "/boot/efi", FSType: "vfat", Capacity: 512 << 20},
+		{MountPoint: "/media/janis/kubuntu_boot", Label: "kubuntu_boot", FSType: "ext4", Capacity: 2 << 30},
+		{MountPoint: "/media/janis/ESP", Label: "ESP", FSType: "vfat", Capacity: 300 << 20},
+		{MountPoint: "E:\\", Label: "Recovery", FSType: "ntfs", Capacity: 1 << 30},
+		{MountPoint: "/System/Volumes/Preboot", Label: "Preboot", FSType: "apfs", Capacity: 1 << 30},
+	}
+	for _, v := range hidden {
+		if !IsOSPartition(v) {
+			t.Errorf("%s (%s) should be hidden", v.MountPoint, v.Label)
+		}
+	}
+	shown := []Volume{
+		{MountPoint: "/", FSType: "ext4", Capacity: 500 << 30, System: true},
+		{MountPoint: "/media/janis/WD_PASSPORT", Label: "WD_PASSPORT", FSType: "exfat", Capacity: 2 << 40},
+		{MountPoint: "/media/janis/EOS_DIGITAL", Label: "EOS_DIGITAL", FSType: "vfat", Capacity: 1 << 30, Removable: true},
+		{MountPoint: "/media/janis/boot", Label: "boot", FSType: "vfat", Capacity: 8 << 30, Removable: true},
+		{MountPoint: "/Volumes/Photos 2024", Label: "Photos 2024", FSType: "apfs", Capacity: 4 << 40},
+	}
+	for _, v := range shown {
+		if IsOSPartition(v) {
+			t.Errorf("%s (%s) should be shown", v.MountPoint, v.Label)
+		}
+	}
+}

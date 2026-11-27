@@ -28,6 +28,7 @@ const (
 	ThumbsNone  ThumbMode = "none"  // file list only
 	ThumbsCover ThumbMode = "cover" // one cover picture per folder (default, a few MB)
 	ThumbsAll   ThumbMode = "all"   // a small thumbnail for every photo (~15 KB each)
+	ThumbsLarge ThumbMode = "large" // a large preview for every photo (1024 px, ~100 KB each) to view photos while unplugged
 )
 
 // Options control a scan.
@@ -83,12 +84,25 @@ func skipName(name string) bool {
 // Drive scans a catalogued drive that is mounted at mount. sub limits the
 // scan to a sub-folder (slash-separated, relative to the mount; "" = all).
 func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options) (Result, error) {
+	prevMode := d.ThumbMode
+	if opt.Thumbs == "" {
+		opt.Thumbs = ThumbMode(d.ThumbMode) // keep what the drive was added with
+	}
 	if opt.Thumbs == "" {
 		opt.Thumbs = ThumbsCover
+	}
+	d.ThumbMode = string(opt.Thumbs)
+	if opt.Thumbs == ThumbsLarge {
+		opt.Thumbs = ThumbsAll
+		if opt.ThumbSize <= 0 {
+			opt.ThumbSize = 1024
+		}
 	}
 	if opt.ThumbSize <= 0 {
 		opt.ThumbSize = 256
 	}
+	// Preview size changed (e.g. small → large): make them all again.
+	regen := prevMode != "" && prevMode != d.ThumbMode && opt.Thumbs != ThumbsNone
 	sub = strings.Trim(filepath.ToSlash(sub), "/")
 	root := filepath.Join(mount, filepath.FromSlash(sub))
 	st, err := os.Stat(root)
@@ -213,6 +227,12 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 
 	// Thumbnails.
 	if opt.Thumbs != ThumbsNone {
+		if regen {
+			for i := range entries {
+				entries[i].Thumb = false
+			}
+			_ = os.RemoveAll(filepath.Join(store.Home, "thumbs", d.ID))
+		}
 		res.Thumbs = makeThumbs(store, d.ID, root, entries, photosByDir, opt)
 	}
 
@@ -233,6 +253,7 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 		dd.FileCount = fileCount
 		dd.TotalBytes = total
 		dd.ScanRoot = sub
+		dd.ThumbMode = d.ThumbMode
 	})
 	res.Duration = time.Since(start)
 	return res, err

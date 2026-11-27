@@ -37,12 +37,25 @@ It runs on **Windows, macOS and Linux** in two forms that share one catalog:
   (`--no-marker`); they are then recognised by a fingerprint (volume UUID or
   serial, capacity and file system). If a drive has been cloned, the copy is
   detected and gets its own identity.
-- **Works offline.** The full folder tree of each drive is stored on your
-  computer. Unplugged drives stay browsable (`○`) and show when they were
-  last seen and where they are kept ("shelf B").
+- **Works offline – search first, plug in second.** The full folder tree of
+  each drive is stored on your computer. Unplugged drives stay browsable (`○`)
+  and show when they were last seen, how full they were and where they are
+  kept ("shelf B").
+- **Syncs itself.** When a catalogued drive is plugged in again, its catalog
+  is brought up to date in the background (window app, terminal UI, or
+  `kart watch --sync`). It can be switched off per drive.
+- **Drives overview** with status, free space bars, last sync and favorites
+  per drive.
+- **Favorites.** Star files and folders (with a note) so they're quick to find
+  again, even on unplugged drives.
+- **Safe by default.** Boot, EFI and recovery partitions are never shown. The
+  computer's own disk is offered only as "This computer – home folder", and
+  nothing is ever written to it.
 - **Previews.** One cover picture per folder by default (a frame from the
   middle of the folder, since the first is often a test shot), or a small
-  preview for every photo with `--thumbs all`. Previews are drawn right in the
+  preview for every photo with `--thumbs all`, or **large previews** (1024 px)
+  with `--thumbs large` so photos can really be looked at while the drive is
+  in a drawer. Previews are drawn right in the
   terminal and remain available while the drive is unplugged. EXIF thumbnails
   and the JPEG previews embedded in RAW files (CR2, NEF, ARW, DNG, PEF, …) are
   used, so scanning is fast.
@@ -124,8 +137,9 @@ kart dupes
 | `kart dupes` | Duplicate files across drives (`--min-size`, `--quick`, `--drive`, `--json`) |
 | `kart open <drive>:<path>` | Open a file in its default app |
 | `kart label <drive> <new label>` | Rename (also updates the marker on the drive) |
-| `kart info <drive>` | Details; set `--location`, `--notes`, `--role` |
-| `kart watch` | Print drives as they connect / disconnect |
+| `kart info <drive>` | Details; set `--location`, `--notes`, `--role`, `--auto-sync=false` |
+| `kart fav [add\|rm <drive>:<path> [note]]` | List or change favorites |
+| `kart watch [--sync]` | Print drives as they connect / disconnect (and sync them) |
 | `kart forget <drive>` | Remove from the catalog (the drive itself is not touched) |
 
 `<drive>` can be the label, the start of the label, or the drive ID.
@@ -205,6 +219,13 @@ per file, compressed), and `thumbs/<drive>/` (previews of about 4–15 KB each).
   ("this shoot exists on only one drive"), and drive health warnings
 - **v0.6** · "Before reinstall" backup to a drive or the cloud (restic/kopia),
   with a restore wizard
+- **v0.7** · On-device photo understanding ("dog", "sunset", "suns" – in
+  Latvian and English too), so content is searchable offline; desktop search
+  integration (macOS Spotlight, Windows Search, KDE/GNOME search) for
+  unplugged drives
+- **v0.8** · Folder stores in the style of LightCraft: XMP sidecars or a hidden
+  per-folder store, relative paths so moved folders keep their metadata, and
+  conflict detection when another program changed a file
 - **v1.0** · Native desktop window (Wails) and signed installers, plugins, culling mode with XMP ratings,
   Lightroom catalog awareness, QR labels for drives, local AI search
 

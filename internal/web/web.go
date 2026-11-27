@@ -15,9 +15,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,14 +56,17 @@ type server struct {
 	opt   Options
 	host  string // expected Host header, e.g. 127.0.0.1:53211
 
-	mu       sync.Mutex
-	online   map[string]drives.Volume
-	unknown  []drives.Volume
-	polled   time.Time
-	views    map[string]*view
-	copies   map[string][]loc
-	scanning *scanState
-	lastPing time.Time
+	mu         sync.Mutex
+	online     map[string]drives.Volume
+	unknown    []drives.Volume
+	polled     time.Time
+	views      map[string]*view
+	copies     map[string][]loc
+	scanning   *scanState
+	lastPing   time.Time
+	seenWindow bool
+	prevOnline map[string]bool // for noticing drives being plugged in
+	queue      []string        // drives waiting for an automatic sync
 }
 
 type view struct {
@@ -87,6 +92,7 @@ type scanState struct {
 	Done    bool   `json:"done"`
 	Message string `json:"message"`
 	Error   string `json:"error,omitempty"`
+	Auto    bool   `json:"auto"` // started because the drive was plugged in
 }
 
 // instanceFile records a running GUI so a second start reuses it.
@@ -110,12 +116,19 @@ func Run(store *catalog.Store, opt Options) error {
 	instPath := filepath.Join(store.Home, "gui.json")
 	// Already running? Open the existing window instead of a second server.
 	if url, ok := existingInstance(instPath); ok {
+		logf := opt.Logf
+		if logf == nil {
+			logf = func(string, ...any) {}
+		}
+		logf("Drive Atlas is already running.\n")
 		if opt.OpenBrowser {
-			_ = opener.Open(url)
+			if err := opener.OpenURL(url); err != nil {
+				logf("Could not open a browser (%v).\nOpen this address in your browser:\n\n    %s\n\n", err, url)
+				notify("Drive Atlas is running", "Open "+url+" in your browser")
+				return nil
+			}
 		}
-		if opt.Logf != nil {
-			opt.Logf("Drive Atlas is already running: %s\n", url)
-		}
+		logf("Opened it in your browser: %s\n", url)
 		return nil
 	}
 
@@ -142,14 +155,21 @@ func Run(store *catalog.Store, opt Options) error {
 	defer os.Remove(instPath)
 
 	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
-	s.logf("Drive Atlas is running at %s\n(keep this window open; press Ctrl+C to stop)\n", url)
+	s.logf("Drive Atlas is running at:\n\n    %s\n\n", url)
 	if opt.OpenBrowser {
 		go func() {
-			time.Sleep(200 * time.Millisecond)
-			if err := opener.Open(url); err != nil {
-				s.logf("Open this address in your browser: %s\n", url)
+			time.Sleep(150 * time.Millisecond)
+			s.logf("Opening it in your browser…\n")
+			if err := opener.OpenURL(url); err != nil {
+				s.logf("Could not open a browser automatically (%v).\nCopy the address above into your browser.\n", err)
+				notify("Drive Atlas is running", "Open "+url+" in your browser")
 			}
 		}()
+	}
+	if opt.AutoQuit {
+		s.logf("It stops by itself about a minute after you close its browser tab (or press Ctrl+C).\n")
+	} else {
+		s.logf("Press Ctrl+C to stop.\n")
 	}
 	if opt.AutoQuit {
 		go func() {
@@ -158,8 +178,15 @@ func Run(store *catalog.Store, opt Options) error {
 				s.mu.Lock()
 				idle := time.Since(s.lastPing)
 				busy := s.scanning != nil && !s.scanning.Done
+				seen := s.seenWindow
 				s.mu.Unlock()
-				if idle > 45*time.Second && !busy {
+				// Before any window has connected, wait longer: the person may
+				// be copying the address into a browser by hand.
+				limit := 45 * time.Second
+				if !seen {
+					limit = 10 * time.Minute
+				}
+				if idle > limit && !busy {
 					s.logf("No window open any more – stopping.\n")
 					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 					_ = srv.Shutdown(ctx)
@@ -216,19 +243,21 @@ func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
 	api := map[string]http.HandlerFunc{
-		"GET /api/ping":     s.handlePing,
-		"GET /api/drives":   s.handleDrives,
-		"GET /api/ls":       s.handleLs,
-		"GET /api/search":   s.handleSearch,
-		"GET /api/thumb":    s.handleThumb,
-		"GET /api/text":     s.handleText,
-		"GET /api/copies":   s.handleCopies,
-		"GET /api/dupes":    s.handleDupes,
-		"POST /api/open":    s.handleOpen,
-		"POST /api/scan":    s.handleScan,
-		"POST /api/add":     s.handleAdd,
-		"POST /api/drive":   s.handleDriveEdit,
-		"POST /api/refresh": s.handleRefresh,
+		"GET /api/ping":      s.handlePing,
+		"GET /api/drives":    s.handleDrives,
+		"GET /api/ls":        s.handleLs,
+		"GET /api/search":    s.handleSearch,
+		"GET /api/thumb":     s.handleThumb,
+		"GET /api/text":      s.handleText,
+		"GET /api/copies":    s.handleCopies,
+		"GET /api/dupes":     s.handleDupes,
+		"POST /api/open":     s.handleOpen,
+		"POST /api/scan":     s.handleScan,
+		"POST /api/add":      s.handleAdd,
+		"POST /api/drive":    s.handleDriveEdit,
+		"POST /api/refresh":  s.handleRefresh,
+		"GET /api/favorites": s.handleFavorites,
+		"POST /api/favorite": s.handleFavorite,
 	}
 	for pattern, h := range api {
 		mux.Handle(pattern, s.guard(h))
@@ -328,7 +357,68 @@ func (s *server) refresh(force bool) {
 	}
 	s.mu.Lock()
 	s.online, s.unknown, s.polled = online, unknown, time.Now()
+	first := s.prevOnline == nil
+	now := map[string]bool{}
+	for id := range online {
+		now[id] = true
+		if s.prevOnline[id] || first {
+			continue
+		}
+		s.enqueueLocked(id) // plugged in again: bring its catalog up to date
+	}
+	s.prevOnline = now
 	s.mu.Unlock()
+	if first {
+		// At start, sync connected drives whose catalog is more than 6 hours old.
+		for _, d := range s.store.Drives() {
+			if online[d.ID].MountPoint != "" && time.Since(d.LastScan) > 6*time.Hour && !d.LastScan.IsZero() {
+				s.mu.Lock()
+				s.enqueueLocked(d.ID)
+				s.mu.Unlock()
+			}
+		}
+	}
+	s.startQueued()
+}
+
+// enqueueLocked queues an automatic sync of a drive, unless it is switched
+// off for that drive or the drive is the whole system disk.
+func (s *server) enqueueLocked(id string) {
+	d, ok := s.store.Drive(id)
+	if !ok || d.NoAutoSync || d.LastScan.IsZero() || d.Role == "system" {
+		return
+	}
+	for _, q := range s.queue {
+		if q == id {
+			return
+		}
+	}
+	s.queue = append(s.queue, id)
+}
+
+// startQueued starts the next queued sync if no scan is running.
+func (s *server) startQueued() {
+	s.mu.Lock()
+	if len(s.queue) == 0 || (s.scanning != nil && !s.scanning.Done) {
+		s.mu.Unlock()
+		return
+	}
+	id := s.queue[0]
+	s.queue = s.queue[1:]
+	vol, ok := s.online[id]
+	s.mu.Unlock()
+	d, found := s.store.Drive(id)
+	if !ok || !found {
+		s.startQueued()
+		return
+	}
+	if err := s.startScan(d, vol, ""); err == nil {
+		s.mu.Lock()
+		if s.scanning != nil {
+			s.scanning.Auto = true
+		}
+		s.mu.Unlock()
+	}
 }
 
 func (s *server) mount(id string) (drives.Volume, bool) {
@@ -431,6 +521,7 @@ func dirOf(p string) string {
 func (s *server) handlePing(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.lastPing = time.Now()
+	s.seenWindow = true
 	s.mu.Unlock()
 	writeJSON(w, map[string]string{"ok": "yes", "version": s.opt.Version})
 }
@@ -453,6 +544,9 @@ type driveJSON struct {
 	HasMarker  bool      `json:"hasMarker"`
 	ScanRoot   string    `json:"scanRoot"`
 	HasCover   bool      `json:"hasCover"`
+	ThumbMode  string    `json:"thumbMode"`
+	AutoSync   bool      `json:"autoSync"`
+	Favorites  int       `json:"favorites"`
 }
 
 type volumeJSON struct {
@@ -463,11 +557,13 @@ type volumeJSON struct {
 	FSType    string `json:"fsType"`
 	System    bool   `json:"system"`
 	Removable bool   `json:"removable"`
+	Home      bool   `json:"home"` // "this computer – home folder" rather than a drive
 }
 
 func (s *server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.lastPing = time.Now()
+	s.seenWindow = true
 	s.mu.Unlock()
 	s.refresh(false)
 	s.mu.Lock()
@@ -478,14 +574,20 @@ func (s *server) handleDrives(w http.ResponseWriter, r *http.Request) {
 		cp := *s.scanning
 		sc = &cp
 	}
+	queued := len(s.queue)
 	s.mu.Unlock()
 	out := struct {
 		Drives   []driveJSON  `json:"drives"`
 		Volumes  []volumeJSON `json:"volumes"`
 		Scanning *scanState   `json:"scanning"`
+		Queued   int          `json:"queued"`
 		Version  string       `json:"version"`
 		Catalog  string       `json:"catalog"`
-	}{Drives: []driveJSON{}, Volumes: []volumeJSON{}, Scanning: sc, Version: s.opt.Version, Catalog: s.store.Home}
+	}{Drives: []driveJSON{}, Volumes: []volumeJSON{}, Scanning: sc, Queued: queued, Version: s.opt.Version, Catalog: s.store.Home}
+	favCount := map[string]int{}
+	for _, f := range s.store.Favorites() {
+		favCount[f.DriveID]++
+	}
 	for _, d := range s.store.Drives() {
 		v, on := online[d.ID]
 		out.Drives = append(out.Drives, driveJSON{
@@ -493,10 +595,22 @@ func (s *server) handleDrives(w http.ResponseWriter, r *http.Request) {
 			Mount: v.MountPoint, FileCount: d.FileCount, TotalBytes: d.TotalBytes, Capacity: d.Capacity,
 			Free: v.Free, FSType: d.FSType, LastSeen: d.LastSeen, LastScan: d.LastScan, HasMarker: d.HasMarker,
 			ScanRoot: d.ScanRoot, HasCover: catalog.HasThumb(s.store.FolderCoverPath(d.ID, "")),
+			ThumbMode: d.ThumbMode, AutoSync: !d.NoAutoSync, Favorites: favCount[d.ID],
 		})
+		if !on {
+			out.Drives[len(out.Drives)-1].Free = d.FreeBytes
+		}
 	}
 	sort.SliceStable(out.Drives, func(i, j int) bool { return out.Drives[i].Online && !out.Drives[j].Online })
 	for _, v := range unknown {
+		if v.System {
+			// The OS disk is offered only as "your home folder", never whole.
+			if hv, sub, err := drives.Home(); err == nil && hv.MountPoint == v.MountPoint {
+				out.Volumes = append(out.Volumes, volumeJSON{Mount: "~", Label: "This computer – home folder",
+					Capacity: v.Capacity, Free: v.Free, FSType: "/" + sub, Home: true})
+			}
+			continue
+		}
 		out.Volumes = append(out.Volumes, volumeJSON{Mount: v.MountPoint, Label: v.Display(), Capacity: v.Capacity,
 			Free: v.Free, FSType: v.FSType, System: v.System, Removable: v.Removable})
 	}
@@ -514,6 +628,7 @@ type entryJSON struct {
 	Kind   string `json:"kind"`
 	Files  int    `json:"files,omitempty"`
 	Thumb  bool   `json:"thumb"` // a preview can be shown (saved, or can be made now)
+	Fav    bool   `json:"fav,omitempty"`
 }
 
 func (s *server) entryJSON(d catalog.Drive, v *view, e catalog.Entry, online bool) entryJSON {
@@ -549,8 +664,11 @@ func (s *server) handleLs(w http.ResponseWriter, r *http.Request) {
 		Summary agg         `json:"summary"`
 		Entries []entryJSON `json:"entries"`
 	}{Drive: d.ID, Dir: dir, Online: online, Summary: v.agg[dir], Entries: make([]entryJSON, 0, len(kids))}
+	favs := s.favSet()
 	for _, e := range kids {
-		out.Entries = append(out.Entries, s.entryJSON(d, v, e, online))
+		j := s.entryJSON(d, v, e, online)
+		j.Fav = favs[d.ID+"|"+e.Path]
+		out.Entries = append(out.Entries, j)
 	}
 	writeJSON(w, out)
 }
@@ -589,6 +707,7 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		entryJSON
 	}
 	out := make([]hitJSON, 0, len(hits))
+	favs := s.favSet()
 	for _, h := range hits {
 		var v *view
 		if h.Entry.IsDir {
@@ -596,6 +715,7 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, hitJSON{DriveID: h.Drive.ID, Label: h.Drive.Label, Online: h.Online,
 			entryJSON: s.entryJSON(h.Drive, v, h.Entry, h.Online)})
+		out[len(out)-1].Fav = favs[h.Drive.ID+"|"+h.Entry.Path]
 	}
 	writeJSON(w, map[string]any{"total": total, "hits": out})
 }
@@ -859,8 +979,12 @@ func (s *server) startScan(d catalog.Drive, vol drives.Volume, thumbs scan.Thumb
 			if res.Errors > 0 {
 				st.Message += fmt.Sprintf(" (%d could not be read)", res.Errors)
 			}
+			if st.Auto {
+				st.Message = "Synced " + st.Message
+			}
 		}
 		s.mu.Unlock()
+		s.startQueued()
 	}()
 	return nil
 }
@@ -896,10 +1020,14 @@ func thumbMode(s string) scan.ThumbMode {
 	switch s {
 	case "all":
 		return scan.ThumbsAll
+	case "large":
+		return scan.ThumbsLarge
 	case "none":
 		return scan.ThumbsNone
+	case "cover":
+		return scan.ThumbsCover
 	}
-	return scan.ThumbsCover
+	return "" // keep the drive's own setting
 }
 
 func (s *server) handleAdd(w http.ResponseWriter, r *http.Request) {
@@ -915,6 +1043,10 @@ func (s *server) handleAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.refresh(true)
+	if req.Mount == "~" {
+		s.addHome(w, req.Label, req.Location, thumbMode(req.Thumbs))
+		return
+	}
 	s.mu.Lock()
 	var vol *drives.Volume
 	for i := range s.unknown {
@@ -938,7 +1070,11 @@ func (s *server) handleAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refresh(true)
 	d, _ = s.store.Drive(d.ID)
-	if err := s.startScan(d, *vol, thumbMode(req.Thumbs)); err != nil {
+	tm := thumbMode(req.Thumbs)
+	if tm == "" {
+		tm = scan.ThumbsCover
+	}
+	if err := s.startScan(d, *vol, tm); err != nil {
 		warn = strings.TrimSpace(warn + " " + err.Error())
 	}
 	writeJSON(w, map[string]string{"id": d.ID, "warning": warn})
@@ -951,6 +1087,7 @@ func (s *server) handleDriveEdit(w http.ResponseWriter, r *http.Request) {
 		Location *string `json:"location"`
 		Notes    *string `json:"notes"`
 		Role     *string `json:"role"`
+		AutoSync *bool   `json:"autoSync"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		fail(w, 400, "bad request")
@@ -974,6 +1111,9 @@ func (s *server) handleDriveEdit(w http.ResponseWriter, r *http.Request) {
 		if req.Role != nil {
 			dd.Role = strings.TrimSpace(*req.Role)
 		}
+		if req.AutoSync != nil {
+			dd.NoAutoSync = !*req.AutoSync
+		}
 	})
 	if err != nil {
 		fail(w, 500, err.Error())
@@ -995,4 +1135,133 @@ func (s *server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.Reload()
 	s.refresh(true)
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// notify shows a desktop notification where the system offers a simple way
+// (Linux notify-send, macOS osascript); used when no browser could be opened
+// and there may be no terminal to print to.
+func notify(title, body string) {
+	switch runtime.GOOS {
+	case "linux", "freebsd", "openbsd", "netbsd":
+		if p, err := exec.LookPath("notify-send"); err == nil {
+			_ = exec.Command(p, title, body).Run()
+		}
+	case "darwin":
+		_ = exec.Command("osascript", "-e", "display notification "+strconv.Quote(body)+" with title "+strconv.Quote(title)).Run()
+	}
+}
+
+func (s *server) favSet() map[string]bool {
+	m := map[string]bool{}
+	for _, f := range s.store.Favorites() {
+		m[f.DriveID+"|"+f.Path] = true
+	}
+	return m
+}
+
+func (s *server) handleFavorites(w http.ResponseWriter, r *http.Request) {
+	s.refresh(false)
+	s.mu.Lock()
+	online := s.online
+	s.mu.Unlock()
+	type favJSON struct {
+		DriveID string `json:"driveId"`
+		Label   string `json:"label"`
+		Online  bool   `json:"online"`
+		Note    string `json:"note"`
+		Missing bool   `json:"missing"` // no longer in the catalog (moved or deleted)
+		entryJSON
+	}
+	out := []favJSON{}
+	for _, f := range s.store.Favorites() {
+		d, ok := s.store.Drive(f.DriveID)
+		if !ok {
+			continue
+		}
+		_, on := online[d.ID]
+		fj := favJSON{DriveID: d.ID, Label: d.Label, Online: on, Note: f.Note}
+		var found *catalog.Entry
+		es, _ := s.store.Entries(d.ID)
+		for i := range es {
+			if es[i].Path == f.Path {
+				found = &es[i]
+				break
+			}
+		}
+		if found == nil {
+			fj.Missing = true
+			fj.entryJSON = entryJSON{Name: path.Base(f.Path), Path: f.Path, Kind: "other", Fav: true}
+		} else {
+			var v *view
+			if found.IsDir {
+				v = s.viewOf(d.ID)
+			}
+			fj.entryJSON = s.entryJSON(d, v, *found, on)
+			fj.Fav = true
+		}
+		out = append(out, fj)
+	}
+	writeJSON(w, map[string]any{"favorites": out})
+}
+
+func (s *server) handleFavorite(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		D    string `json:"d"`
+		P    string `json:"p"`
+		On   bool   `json:"on"`
+		Note string `json:"note"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	if _, ok := s.store.Drive(req.D); !ok {
+		fail(w, 404, "unknown drive")
+		return
+	}
+	if err := s.store.SetFavorite(req.D, req.P, strings.TrimSpace(req.Note), req.On); err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// addHome catalogues the user's home folder on the system disk. No marker
+// is written to the system disk; it is recognised by its fingerprint.
+func (s *server) addHome(w http.ResponseWriter, label, location string, tm scan.ThumbMode) {
+	vol, sub, err := drives.Home()
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	label = strings.TrimSpace(label)
+	if label == "" || label == "This computer – home folder" {
+		host, _ := os.Hostname()
+		label = "This computer"
+		if host != "" {
+			label += " (" + host + ")"
+		}
+	}
+	d, _, err := drives.Register(s.store, vol, label, true)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	_ = s.store.UpdateDrive(d.ID, func(dd *catalog.Drive) {
+		dd.ScanRoot = sub
+		dd.Role = "system"
+		if loc := strings.TrimSpace(location); loc != "" {
+			dd.Location = loc
+		}
+	})
+	s.refresh(true)
+	d, _ = s.store.Drive(d.ID)
+	if tm == "" {
+		tm = scan.ThumbsCover
+	}
+	warn := ""
+	if err := s.startScan(d, vol, tm); err != nil {
+		warn = err.Error()
+	}
+	writeJSON(w, map[string]string{"id": d.ID, "warning": warn})
 }

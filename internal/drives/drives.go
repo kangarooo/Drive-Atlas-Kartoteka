@@ -61,12 +61,66 @@ func List() ([]Volume, error) {
 	// The computer's own system disk often has no usable UUID inside VMs and
 	// containers; tie it to the computer's name instead.
 	host, _ := os.Hostname()
-	for i := range vols {
-		if vols[i].System && vols[i].HardwareID == "" && host != "" {
-			vols[i].HardwareID = "host:" + host
+	out := vols[:0]
+	for _, v := range vols {
+		if IsOSPartition(v) {
+			continue // boot, EFI, recovery: never shown, never touched
+		}
+		if v.System && v.HardwareID == "" && host != "" {
+			v.HardwareID = "host:" + host
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// IsOSPartition reports partitions that belong to the operating system's
+// start-up machinery (boot, EFI, recovery, reserved), which Drive Atlas
+// hides completely. Removable drives are never hidden by label alone.
+func IsOSPartition(v Volume) bool {
+	l := strings.ToLower(v.Label)
+	mp := strings.ToLower(filepath.ToSlash(v.MountPoint))
+	for _, p := range []string{"/boot", "/efi", "/recovery", "/system/volumes/", "/private/var/vm"} {
+		if mp == p || strings.HasPrefix(mp, p+"/") || (strings.HasSuffix(p, "/") && strings.HasPrefix(mp, p)) {
+			return true
 		}
 	}
-	return vols, nil
+	if v.Removable {
+		return false
+	}
+	for _, w := range []string{"boot", "efi", "esp", "recovery", "system reserved", "swap", "msr", "winre", "preboot", "vm"} {
+		if l == w || strings.HasSuffix(l, "_"+w) || strings.HasSuffix(l, "-"+w) || strings.HasSuffix(l, " "+w) ||
+			strings.HasPrefix(l, w+"_") || strings.HasPrefix(l, w+" ") {
+			return true
+		}
+	}
+	// Small FAT partitions on an internal disk are EFI/boot partitions.
+	fs := strings.ToLower(v.FSType)
+	if !v.System && (fs == "vfat" || fs == "fat" || fs == "msdos" || fs == "fat32") && v.Capacity > 0 && v.Capacity < 2<<30 {
+		return true
+	}
+	return false
+}
+
+// Home describes the user's home folder as a place to catalogue: the
+// system volume it lives on and its path relative to that volume.
+func Home() (Volume, string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Volume{}, "", err
+	}
+	vol, err := ResolveMount(home)
+	if err != nil {
+		return Volume{}, "", err
+	}
+	rel, err := filepath.Rel(vol.MountPoint, home)
+	if err != nil {
+		return Volume{}, "", err
+	}
+	if rel == "." {
+		rel = ""
+	}
+	return vol, filepath.ToSlash(rel), nil
 }
 
 // MarkerName is the file written at the root of catalogued drives.
@@ -282,6 +336,9 @@ func ApplyVolume(d *catalog.Drive, v Volume) {
 	}
 	if v.Capacity != 0 {
 		d.Capacity = v.Capacity
+	}
+	if v.Free != 0 || v.Capacity != 0 {
+		d.FreeBytes = v.Free
 	}
 	d.LastMount = v.MountPoint
 	d.LastSeen = time.Now()

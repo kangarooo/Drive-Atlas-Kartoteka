@@ -21,8 +21,10 @@ var linuxRealFS = map[string]bool{
 	"bcachefs": true,
 }
 
-var linuxSkipPrefixes = []string{"/proc", "/sys", "/dev", "/run/user", "/snap", "/var/lib/docker",
-	"/var/lib/containers", "/var/snap", "/boot/efi", "/efi"}
+// Mount points that are part of the operating system, never user drives:
+// boot and EFI partitions, recovery, system folders, snaps and containers.
+var linuxSkipPrefixes = []string{"/proc", "/sys", "/dev", "/run/user", "/snap", "/boot", "/efi",
+	"/recovery", "/usr", "/var", "/tmp", "/opt", "/etc", "/root", "/lib", "/bin", "/sbin", "/nix"}
 
 func listVolumes() ([]Volume, error) {
 	f, err := os.Open("/proc/self/mountinfo")

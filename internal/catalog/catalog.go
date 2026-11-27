@@ -47,6 +47,9 @@ type Drive struct {
 	FileCount  int       `json:"fileCount"`            // files (not folders) in catalog
 	TotalBytes uint64    `json:"totalBytes"`           // sum of file sizes in catalog
 	ScanRoot   string    `json:"scanRoot,omitempty"`   // sub-folder that was scanned ("" = whole drive)
+	FreeBytes  uint64    `json:"freeBytes,omitempty"`  // free space at last sight
+	ThumbMode  string    `json:"thumbMode,omitempty"`  // previews kept: none, cover, all, large
+	NoAutoSync bool      `json:"noAutoSync,omitempty"` // don't rescan automatically when connected
 	CreatedAt  time.Time `json:"createdAt"`
 }
 
@@ -414,4 +417,64 @@ func writeFileAtomic(name string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp, name)
+}
+
+// Favorite is a bookmarked file or folder.
+type Favorite struct {
+	DriveID string    `json:"driveId"`
+	Path    string    `json:"path"`
+	Note    string    `json:"note,omitempty"`
+	Added   time.Time `json:"added"`
+}
+
+func (s *Store) favoritesFile() string { return filepath.Join(s.Home, "favorites.json") }
+
+// Favorites returns all bookmarks, newest first.
+func (s *Store) Favorites() []Favorite {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.favoritesLocked()
+}
+
+func (s *Store) favoritesLocked() []Favorite {
+	b, err := os.ReadFile(s.favoritesFile())
+	if err != nil {
+		return nil
+	}
+	var fs []Favorite
+	_ = json.Unmarshal(b, &fs)
+	sort.SliceStable(fs, func(i, j int) bool { return fs[i].Added.After(fs[j].Added) })
+	return fs
+}
+
+// IsFavorite reports whether a path on a drive is bookmarked.
+func (s *Store) IsFavorite(driveID, p string) bool {
+	for _, f := range s.Favorites() {
+		if f.DriveID == driveID && f.Path == p {
+			return true
+		}
+	}
+	return false
+}
+
+// SetFavorite adds (on) or removes a bookmark.
+func (s *Store) SetFavorite(driveID, p, note string, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fs := s.favoritesLocked()
+	kept := make([]Favorite, 0, len(fs)+1)
+	for _, f := range fs {
+		if f.DriveID == driveID && f.Path == p {
+			continue
+		}
+		kept = append(kept, f)
+	}
+	if on {
+		kept = append(kept, Favorite{DriveID: driveID, Path: p, Note: note, Added: time.Now()})
+	}
+	b, err := json.MarshalIndent(kept, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(s.favoritesFile(), b)
 }

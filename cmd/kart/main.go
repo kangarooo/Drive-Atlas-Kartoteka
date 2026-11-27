@@ -46,8 +46,10 @@ Usage:
   kart dupes [flags]           find duplicate files across all drives
   kart open <drive>:<path>     open a file in its usual app (drive must be connected)
   kart label <drive> <label>   rename a drive (also updates its .kart-id marker)
-  kart info <drive> [flags]    show details; set --location, --notes, --role
-  kart watch                   print drives as they are connected / disconnected
+  kart info <drive> [flags]    show details; set --location, --notes, --role, --auto-sync=false
+  kart fav [add|rm <drive>:<path>]  list or change favorites
+  kart watch [--sync]          print drives as they are connected / disconnected
+                               (--sync: update their catalog automatically)
   kart forget <drive>          remove a drive from the catalog (drive is untouched)
   kart version
 
@@ -85,7 +87,8 @@ func run(args []string) error {
 		}
 		if !term.IsTerminal() {
 			// Double-clicked in a file manager: there is no terminal to draw in.
-			return web.Run(st, web.Options{OpenBrowser: true, AutoQuit: true, Version: Version})
+			return web.Run(st, web.Options{OpenBrowser: true, AutoQuit: true, Version: Version,
+				Logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f, a...) }})
 		}
 		return tui.Run(st)
 	}
@@ -145,6 +148,8 @@ func run(args []string) error {
 		return cmdWatch(st, rest)
 	case "forget":
 		return cmdForget(st, rest)
+	case "fav", "favorites", "favourites":
+		return cmdFav(st, rest)
 	}
 	return fmt.Errorf("unknown command %q – run `kart help`", cmd)
 }
@@ -226,10 +231,18 @@ func cmdDrives(st *catalog.Store, args []string) error {
 		}
 	}
 	var fresh []drives.Match
+	homeHint := false
 	for _, m := range matches {
 		if m.Drive == nil {
+			if m.Volume.System {
+				homeHint = true // offered as the home folder only
+				continue
+			}
 			fresh = append(fresh, m)
 		}
+	}
+	if homeHint && len(ds) == 0 {
+		fmt.Println("\nThis computer: catalogue your home folder with  kart add ~ --label \"This computer\"")
 	}
 	if len(fresh) > 0 {
 		fmt.Println()
@@ -260,7 +273,7 @@ func cmdDrives(st *catalog.Store, args []string) error {
 // ---------- add / scan ----------
 
 func scanFlags(fs *flag.FlagSet) (*string, *string, *bool, *bool) {
-	thumbs := fs.String("thumbs", "cover", "previews to keep: none, cover (one per folder) or all (every photo)")
+	thumbs := fs.String("thumbs", "", "previews to keep: none, cover (one per folder), all (small, every photo) or large (1024 px, every photo); default: as before, or cover")
 	hash := fs.String("hash", "none", "precompute hashes for offline duplicate search: none, quick or full")
 	noExif := fs.Bool("no-exif", false, "don't read photo metadata")
 	skipHidden := fs.Bool("skip-hidden", false, "skip hidden files and folders")
@@ -704,6 +717,7 @@ func cmdInfo(st *catalog.Store, args []string) error {
 	location := fs.String("location", "\x00", "set where the drive is kept")
 	notes := fs.String("notes", "\x00", "set free-text notes")
 	role := fs.String("role", "\x00", "set role: working, archive, backup, system")
+	autoSync := fs.String("auto-sync", "", "true/false: rescan automatically when plugged in")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return err
@@ -715,7 +729,7 @@ func cmdInfo(st *catalog.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	if *location != "\x00" || *notes != "\x00" || *role != "\x00" {
+	if *location != "\x00" || *notes != "\x00" || *role != "\x00" || *autoSync != "" {
 		if err := st.UpdateDrive(d.ID, func(dd *catalog.Drive) {
 			if *location != "\x00" {
 				dd.Location = *location
@@ -725,6 +739,9 @@ func cmdInfo(st *catalog.Store, args []string) error {
 			}
 			if *role != "\x00" {
 				dd.Role = *role
+			}
+			if *autoSync != "" {
+				dd.NoAutoSync = *autoSync == "false" || *autoSync == "no" || *autoSync == "0"
 			}
 		}); err != nil {
 			return err
@@ -759,6 +776,12 @@ func cmdInfo(st *catalog.Store, args []string) error {
 		ident = drives.MarkerName + " marker"
 	}
 	kv("Identity", ident)
+	kv("Previews", d.ThumbMode)
+	if d.NoAutoSync {
+		kv("Auto-sync", "off")
+	} else {
+		kv("Auto-sync", "on (when plugged in, in the app or `kart watch --sync`)")
+	}
 	kv("ID", d.ID)
 	return nil
 }
@@ -794,7 +817,12 @@ func cmdForget(st *catalog.Store, args []string) error {
 	return nil
 }
 
-func cmdWatch(st *catalog.Store, _ []string) error {
+func cmdWatch(st *catalog.Store, args []string) error {
+	fs := flag.NewFlagSet("watch", flag.ContinueOnError)
+	sync := fs.Bool("sync", false, "rescan catalogued drives automatically when they are plugged in")
+	if _, err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	var w drives.Watcher
 	if _, _, err := w.Poll(); err != nil {
 		return err
@@ -829,6 +857,14 @@ func cmdWatch(st *catalog.Store, _ []string) error {
 					extra = "  (new – add with: kart add " + e.Volume.MountPoint + ")"
 				}
 				fmt.Printf("%s  🔌 connected     %s at %s%s\n", ts, name, e.Volume.MountPoint, extra)
+				if known && *sync {
+					for id, v := range online {
+						d, ok := st.Drive(id)
+						if v.MountPoint == e.Volume.MountPoint && ok && !d.NoAutoSync && d.Role != "system" {
+							_ = doScan(st, d, v, d.ScanRoot, scan.Options{})
+						}
+					}
+				}
 			} else {
 				for _, d := range st.Drives() {
 					if d.LastMount == e.Volume.MountPoint {
@@ -846,4 +882,49 @@ func shortID(id string) string {
 		return id[:8]
 	}
 	return id
+}
+
+func cmdFav(st *catalog.Store, args []string) error {
+	if len(args) >= 2 && (args[0] == "add" || args[0] == "rm" || args[0] == "remove") {
+		ref, rel := splitRef(args[1])
+		d, err := st.FindDrive(ref)
+		if err != nil {
+			return err
+		}
+		note := strings.Join(args[2:], " ")
+		if err := st.SetFavorite(d.ID, strings.Trim(rel, "/"), note, args[0] == "add"); err != nil {
+			return err
+		}
+		if args[0] == "add" {
+			fmt.Printf("★ %s:%s\n", d.Label, rel)
+		} else {
+			fmt.Printf("Removed %s:%s\n", d.Label, rel)
+		}
+		return nil
+	}
+	if len(args) > 0 {
+		return errors.New("usage: kart fav            list favorites\n       kart fav add <drive>:<path> [note]\n       kart fav rm <drive>:<path>")
+	}
+	favs := st.Favorites()
+	if len(favs) == 0 {
+		fmt.Println("No favorites yet. Add one with: kart fav add <drive>:<path>")
+		return nil
+	}
+	online := onlineSet(st)
+	for _, f := range favs {
+		d, ok := st.Drive(f.DriveID)
+		if !ok {
+			continue
+		}
+		icon := color("○", "\x1b[90m")
+		if online[d.ID] {
+			icon = color("●", "\x1b[32m")
+		}
+		note := ""
+		if f.Note != "" {
+			note = "  – " + f.Note
+		}
+		fmt.Printf("★ %s %s:%s%s\n", icon, d.Label, f.Path, note)
+	}
+	return nil
 }

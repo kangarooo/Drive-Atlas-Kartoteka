@@ -22,7 +22,8 @@ func main() {
 	if err == nil {
 		var st *catalog.Store
 		if st, err = catalog.Open(home); err == nil {
-			err = web.Run(st, web.Options{OpenBrowser: true, AutoQuit: true, Version: Version})
+			err = web.Run(st, web.Options{OpenBrowser: true, AutoQuit: true, Version: Version,
+				Logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f, a...) }})
 		}
 	}
 	if err != nil {
