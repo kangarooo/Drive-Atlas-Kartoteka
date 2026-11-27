@@ -66,6 +66,12 @@ Organise (also plans with dry run and undo):
   kart sort <drive>:<folder> ["{date:YYYY}/{date:YYYY-MM-DD}"] [--plan]
                                (RAW+JPEG and .xmp files stay together; preview unless --plan)
 
+Publish (copies only; originals are never changed):
+  kart export <drive>:<folder> <new folder> [--preset web|wordpress|instagram|square|email|full]
+              [--watermark logo.png] [--keep-gps] [-r]   resized copies, GPS removed
+  kart publish wordpress <folder> --site https://… --user …   one gallery post per folder (drafts)
+  kart publish rclone <folder> <remote>:<path>         S3, Backblaze, Google Drive… via rclone
+
   kart plans · kart plan <id> · kart plan rm <id>
   kart apply <id> [--dry-run]  carry out a plan (steps on unplugged drives wait)
   kart undo <id>               undo a plan
@@ -195,6 +201,10 @@ func run(args []string) error {
 		return cmdSort(st, rest)
 	case "organize", "organise":
 		return cmdOrganize(st, rest)
+	case "export":
+		return cmdExport(st, rest)
+	case "publish", "upload":
+		return cmdPublish(st, rest)
 	}
 	return fmt.Errorf("unknown command %q – run `kart help`", cmd)
 }

@@ -31,13 +31,13 @@ Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-**Contents:** [What it does](#what-it-does-v050) ·
+**Contents:** [What it does](#what-it-does-v060) ·
 [Install](#install) · [Quick start](#quick-start) ·
 [Search and filters](#search-and-filters) · [Commands](#commands) ·
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v0.5.0)
+## What it does (v0.6.0)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -284,6 +284,22 @@ modified; `YYYY YY MM DD hh mm ss`) `{seq}` `{seq:4}` (number in date order)
 In the window app: **Clean up → Organise**, with ready-made patterns, a
 preview, and *Sort this folder…* next to every suggestion.
 
+## Publish (v0.6)
+
+Copies to share, made from the originals (which are never changed), then
+uploaded.
+
+| Command | What it does |
+|---|---|
+| `kart export <drive>:<folder> <new folder> [--preset web] [-r]` | Copies resized to a preset: `web` 2048 px · `wordpress` 2560 px · `instagram` 1080×1350 (4:5 crop) · `square` 1080×1080 · `email` 1280 px · `full`. Also `--size`, `--quality`, `--format png`. Never writes into a folder that isn't empty |
+| `--watermark logo.png [--wm-pos br] [--wm-size 20] [--wm-opacity 70]` | Your PNG logo on every copy |
+| GPS and metadata | The GPS location is removed by default (`--keep-gps` keeps it); camera and date stay; the old embedded thumbnail is wiped; `--strip-all` removes everything. Rotated photos come out upright |
+| `kart publish wordpress <folder> --site https://… --user …` | Every folder becomes a post with a gallery; the folder above it becomes the category; posts are **drafts** unless `--status publish`. Uses an application password from `$KART_WP_PASSWORD` (WordPress → Users → Profile → Application Passwords) |
+| `kart publish rclone <folder> <remote>:<path>` | Copy to S3, Backblaze B2, Google Drive, Dropbox… with [rclone](https://rclone.org) (`rclone config` once) |
+
+In the window app: the **Publish** tab (make copies → upload to WordPress, or
+with rclone). The password is used once and never saved.
+
 ## Commands
 
 | Command | What it does |
@@ -376,14 +392,14 @@ Every idea collected for this project so far, and where it stands.
 |---|---|
 | ~~Organisation suggestions~~ **done in 0.5** | Proposed structures like `2025/2025-06-14_Client-Event` from capture date, camera, place or client; flag messy folders ("New folder (3)", "copy"); dry run first, then apply with undo |
 | ~~Mass renaming~~ **done in 0.5** | Templates like `{date:YYYYMMDD}_{client}_{seq:4}`, before/after preview, undo log |
-| **Mass resizing** | Presets (Web 2048 px, Instagram 1080×1350, WordPress), convert, watermark, strip GPS location before publishing |
-| **Upload to photo sites and WordPress, organised by folder names** | Folder → WordPress gallery post, sub-folder → category; other services (S3, Backblaze, Google Drive, Flickr, Immich…) through rclone |
-| **Document copies with the same or changed names** | Group versions (`report final.docx`, `report final (2).docx`, `report_v3.docx`) by name and by content; suggest keeping the newest with clearly renamed side versions (`__v2_2025-02-11_from-Desktop`) in the same folder or `_versions/` |
-| **Show differences between versions (diff)** | Text, Word, PDF, spreadsheet (cell by cell) and image comparison, with a one-line summary of what changed |
-| **Copies spread over different folders → best restructuring into one folder** | Compare folders by content (identical, subset, overlapping, diverged), score the best home folder, merge plan that keeps renamed side documents; steps on unplugged drives wait until they're connected |
-| **Merge top folders so they're less nested** | Collapse single-folder chains, double folders after unzipping and repeated names; keep meaningful levels (RAW/Edited/Export) and folders other programs rely on (DCIM, Lightroom, `.git`) |
+| ~~Mass resizing~~ **done in 0.6** | Presets (Web 2048 px, Instagram 1080×1350, WordPress), convert, watermark, strip GPS location before publishing |
+| ~~Upload to photo sites and WordPress, organised by folder names~~ **done in 0.6** | Folder → WordPress gallery post, sub-folder → category; other services (S3, Backblaze, Google Drive, Flickr, Immich…) through rclone |
+| ~~Document copies with the same or changed names~~ **done in 0.4** | Group versions (`report final.docx`, `report final (2).docx`, `report_v3.docx`) by name and by content; suggest keeping the newest with clearly renamed side versions (`__v2_2025-02-11_from-Desktop`) in the same folder or `_versions/` |
+| ~~Show differences between versions (diff)~~ **done in 0.4** | Text, Word, PDF, spreadsheet (cell by cell) and image comparison, with a one-line summary of what changed |
+| ~~Copies spread over different folders → best restructuring into one folder~~ **done in 0.4** | Compare folders by content (identical, subset, overlapping, diverged), score the best home folder, merge plan that keeps renamed side documents; steps on unplugged drives wait until they're connected |
+| ~~Merge top folders so they're less nested~~ **done in 0.4** | Collapse single-folder chains, double folders after unzipping and repeated names; keep meaningful levels (RAW/Edited/Export) and folders other programs rely on (DCIM, Lightroom, `.git`) |
 | **Backup before reinstalling**, to a backup drive or online storage | "Before reinstall" mode: find what isn't saved anywhere else, encrypted backup (restic/kopia, rclone), checklist (installed apps, licences, browser profiles, mail, keys), restore wizard |
-| **Near-duplicates** (resized or re-exported copies) | Visual fingerprints; RAW+JPEG pairs treated as one |
+| ~~Near-duplicates~~ **done in 0.4** (resized or re-exported copies) | Visual fingerprints; RAW+JPEG pairs treated as one |
 | Offline Files: recognise what's in photos | On-device photo understanding ("dog", "sunset", also in Latvian), searchable while unplugged |
 | Offline Files: system search integration | Find unplugged-drive files from Spotlight, Windows Search, KDE/GNOME search |
 | LightCraft: per-folder stores | XMP sidecars or a hidden per-folder store, relative paths so moved folders keep their metadata, conflict detection |

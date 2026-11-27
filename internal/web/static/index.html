@@ -30,7 +30,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { filter: brightness(1.08); }
 button.ghost { border-color: transparent; background: transparent; }
 button:disabled { opacity: .5; cursor: default; }
-input[type=text], input[type=search], select, textarea { border: 1px solid var(--line); background: var(--panel);
+input[type=text], input[type=search], input[type=password], select, textarea { border: 1px solid var(--line); background: var(--panel);
   border-radius: 8px; padding: 7px 10px; outline: none; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
@@ -165,8 +165,10 @@ dialog h3 { margin: 0 0 4px; }
 .bar.clean .seg button, .orgform .seg button { white-space: nowrap; }
 .orgform label.check { display: flex; align-items: center; color: var(--text); font-size: 13px; }
 .orgform input[type=checkbox] { width: auto; margin: 0; }
+.orgform .row0 { display: flex; gap: 8px; }
+.orgform .note a { margin-left: 6px; color: var(--accent); }
 .orgform .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
-.orgform input[type=text], .orgform select { width: 100%; }
+.orgform input[type=text], .orgform input[type=password], .orgform select { width: 100%; }
 .orgform .chips { margin: 8px 0 4px; }
 .orgform #orgOut { margin-top: 10px; }
 #main h4 { margin: 18px 0 8px; }
@@ -211,6 +213,7 @@ dialog.wide { width: min(1000px, 96vw); }
     <button id="tabFavs">Favorites</button>
     <button id="tabDupes">Duplicates</button>
     <button id="tabClean">Clean up</button>
+    <button id="tabPub">Publish</button>
     <button id="tabHelp" class="ghost" title="Search help">?</button>
   </div>
 </header>
@@ -448,6 +451,7 @@ function renderMain() {
   const main = $("#main"); main.replaceChildren();
   if (S.mode === "dupes") return renderDupes();
   if (S.mode === "clean") return renderClean();
+  if (S.mode === "publish") return renderPublish();
   if (S.mode === "drives") return renderOverview();
   if (S.mode === "favs") return renderFavs();
   if (S.mode === "help") return renderHelp();
@@ -1071,6 +1075,85 @@ async function showDiff(a, b) {
   } catch (e) { $("#diffTitle").textContent = "Can't compare"; body.replaceChildren(el("p", { class: "note warn" }, e.message)); }
 }
 
+// ---------- publish ----------
+S.pub = { form: { preset: "web", recursive: true, format: "jpg", wmPos: "br", wmSize: 20, wmOp: 70, status: "draft" } };
+async function renderPublish() {
+  const main = $("#main"), F = S.pub.form;
+  if (!S.pub.presets) { try { const r = await api("/api/presets"); S.pub.presets = r.presets; S.pub.rclone = r.rclone; } catch (e) { toast(e.message); return; } }
+  if (!F.drive) { const on = S.drives.find(d => d.online); F.drive = on ? on.id : ""; }
+  if (S.drive && !F.folderSet && driveById(S.drive) && driveById(S.drive).online) { F.drive = S.drive; F.folder = S.dir; }
+  const inp = (key, attrs) => el("input", Object.assign({ type: "text", value: F[key] == null ? "" : F[key], oninput: e => { F[key] = e.target.value; if (key === "folder") F.folderSet = true; } }, attrs || {}));
+  const chk = (key, label) => { const c = el("input", { type: "checkbox", onchange: e => { F[key] = e.target.checked; } }); c.checked = !!F[key]; return el("label", { class: "check" }, c, el("span", {}, label)); };
+  const sel = (key, opts) => { const x = el("select", { onchange: e => { F[key] = e.target.value; } }, opts.map(([v, l]) => el("option", { value: v }, l))); x.value = F[key]; return x; };
+  const online = S.drives.filter(d => d.online);
+  main.append(el("div", { class: "bar clean" }, el("div", { class: "crumbs" }, el("b", {}, "Publish"))),
+    el("div", { class: "note" }, "Make copies to share – resized, with your logo, and without the GPS location – then upload them: one WordPress gallery post per folder, or anywhere rclone reaches (S3, Backblaze, Google Drive…). Your originals are never changed."));
+  if (!online.length) { main.append(el("p", { class: "hint" }, "Connect a drive first: copies are made from the original photos.")); }
+  const form = el("div", { class: "group form orgform" },
+    el("div", { class: "h" }, el("span", {}, "1 · Make copies")),
+    el("div", { class: "grid2" },
+      el("div", {}, el("label", {}, "Drive"), sel("drive", online.map(d => [d.id, d.label]))),
+      el("div", {}, el("label", {}, "Folder with the photos (empty = top)"), inp("folder", { placeholder: "e.g. Weddings/Smith" }))),
+    el("div", { class: "grid2" },
+      el("div", {}, el("label", {}, "Size"), sel("preset", S.pub.presets.map(p => [p.name, p.name + " – " + p.note]))),
+      el("div", {}, el("label", {}, "New folder for the copies"), inp("target", { placeholder: "e.g. ~/Pictures/Smith for web" }))),
+    el("div", { class: "grid2" },
+      el("div", {}, el("label", {}, "Logo (PNG, optional)"), inp("wm", { placeholder: "e.g. ~/logo.png" })),
+      el("div", {}, el("label", {}, "Logo position and size"), el("div", { class: "row0" }, sel("wmPos", [["br", "bottom right"], ["bl", "bottom left"], ["tr", "top right"], ["tl", "top left"], ["center", "centre"]]),
+        sel("wmSize", [10, 15, 20, 25, 30, 40].map(n => [n, n + "% wide"]))))),
+    el("label", {}, "Only these photos (search words, optional)"), inp("only", { placeholder: "e.g. date:2024-06  or  -proof" }),
+    chk("recursive", "Include sub-folders (each becomes its own gallery)"), chk("keepGps", "Keep the GPS location in the copies"), chk("stripAll", "Remove all metadata (camera, date…)"),
+    el("div", { class: "btns" }, el("button", { class: "primary", onclick: runExport }, "Make copies")), el("div", { id: "expOut" }));
+  main.append(form);
+  const wpForm = el("div", { class: "group form orgform" },
+    el("div", { class: "h" }, el("span", {}, "2 · Upload to WordPress")),
+    el("div", { class: "hint" }, "Each folder becomes a post with a gallery; the folder above it becomes the category. Use an application password (WordPress → Users → Profile → Application Passwords). It is used once and never saved."),
+    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Folder of copies"), inp("dir", { placeholder: "the new folder from step 1" })),
+      el("div", {}, el("label", {}, "Site"), inp("site", { placeholder: "https://example.com" }))),
+    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "User"), inp("user")),
+      el("div", {}, el("label", {}, "Application password"), el("input", { type: "password", id: "wpPass", autocomplete: "off" }))),
+    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Posts are"), sel("status", [["draft", "drafts (look first)"], ["private", "private"], ["publish", "published right away"]])),
+      el("div", {}, el("label", {}, "Category (optional)"), inp("category", { placeholder: "default: the folder above" }))),
+    el("div", { class: "btns" }, el("button", { class: "primary", onclick: runWP }, "Upload")), el("div", { id: "wpOut" }));
+  main.append(wpForm);
+  main.append(el("div", { class: "group form orgform" },
+    el("div", { class: "h" }, el("span", {}, "Or · Upload with rclone")),
+    el("div", { class: "hint" }, S.pub.rclone ? "Copies the folder to an rclone remote. Nothing at the remote is deleted." : "rclone isn't installed. Get it from rclone.org and run “rclone config” once to add S3, Backblaze, Google Drive and more."),
+    el("div", { class: "grid2" }, el("div", {}, el("label", {}, "Folder of copies"), inp("dir")), el("div", {}, el("label", {}, "Remote and path"), inp("remote", { placeholder: "b2:photos/2024" }))),
+    el("div", { class: "btns" }, el("button", { onclick: runRclone, disabled: S.pub.rclone ? undefined : "" }, "Upload with rclone")), el("div", { id: "rcOut" })));
+}
+async function runExport() {
+  const F = S.pub.form, out = $("#expOut");
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try {
+    const r = await api("/api/export", { drive: F.drive, folder: (F.folder || "").replace(/^\/+|\/+$/g, ""), target: F.target || "", preset: F.preset,
+      format: F.format, keepGps: !!F.keepGps, stripAll: !!F.stripAll, recursive: !!F.recursive, only: F.only || "",
+      watermark: F.wm ? { file: F.wm, position: F.wmPos, size: +F.wmSize, opacity: +F.wmOp } : null });
+    F.dir = r.target;
+    const bad = r.items.filter(i => i.error);
+    out.replaceChildren(el("div", { class: "note" }, `✔ ${r.done} copies in ${r.target}` + (r.failed ? ` · ${r.failed} failed` : "") + (F.keepGps ? "" : " · GPS location removed")),
+      bad.length ? el("pre", { class: "diff" }, bad.slice(0, 50).map(i => el("div", { class: "del" }, i.source + ": " + i.error))) : "");
+    $("#main").querySelectorAll("input[placeholder='the new folder from step 1']").forEach(x => { x.value = r.target; });
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+async function runWP() {
+  const F = S.pub.form, out = $("#wpOut");
+  if (F.status === "publish" && !confirm("Publish the posts right away, so visitors see them?")) return;
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try {
+    const r = await api("/api/publish/wp", { dir: F.dir || "", site: F.site || "", user: F.user || "", password: $("#wpPass").value, status: F.status, category: F.category || "" });
+    $("#wpPass").value = "";
+    out.replaceChildren(el("div", { class: "hint" }, "Signed in as " + r.user), ...r.galleries.map(g => el("div", { class: g.error ? "note warn" : "note" },
+      g.error ? `✗ ${g.title}: ${g.error}` : `✔ ${g.title}: ${g.media} pictures${g.category ? " · " + g.category : ""} `, g.link ? el("a", { href: g.link, target: "_blank", rel: "noopener" }, "open post") : "")));
+  } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+async function runRclone() {
+  const F = S.pub.form, out = $("#rcOut");
+  out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try { const r = await api("/api/publish/rclone", { dir: F.dir || "", remote: F.remote || "" }); out.replaceChildren(el("pre", { class: "text" }, r.output || "Done.")); }
+  catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
+}
+
 // ---------- tabs ----------
 function setTab() {
   $("#tabDrives").classList.toggle("active", S.mode === "drives");
@@ -1078,6 +1161,7 @@ function setTab() {
   $("#tabBrowse").classList.toggle("active", S.mode === "browse");
   $("#tabDupes").classList.toggle("active", S.mode === "dupes");
   $("#tabClean").classList.toggle("active", S.mode === "clean");
+  $("#tabPub").classList.toggle("active", S.mode === "publish");
   $("#tabHelp").classList.toggle("active", S.mode === "help");
 }
 $("#tabBrowse").onclick = () => { S.mode = "browse"; setTab(); renderSide(); renderMain(); };
@@ -1085,6 +1169,7 @@ $("#tabDrives").onclick = () => { S.mode = "drives"; setTab(); renderSide(); ren
 $("#tabFavs").onclick = () => { S.mode = "favs"; setTab(); renderSide(); renderMain(); };
 $("#tabDupes").onclick = () => { S.mode = "dupes"; setTab(); renderSide(); renderMain(); };
 $("#tabClean").onclick = () => { S.mode = "clean"; setTab(); renderSide(); renderMain(); };
+$("#tabPub").onclick = () => { S.mode = "publish"; setTab(); renderSide(); renderMain(); };
 $("#tabHelp").onclick = () => { S.mode = "help"; setTab(); renderMain(); };
 
 document.addEventListener("keydown", ev => {
