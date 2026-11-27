@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,9 +20,16 @@ import (
 // out of a reinstall backup.
 var rebuildable = []string{
 	".cache", "cache", "caches", "Cache", "Caches", "Code Cache", "GPUCache", "node_modules", ".npm", ".yarn", ".pnpm-store",
-	".cargo/registry", ".rustup", ".gradle", ".m2", "go/pkg", ".local/share/Trash", ".Trash", "Trash", "snap",
-	"Library/Caches", "AppData/Local/Temp", "AppData/Local/Packages", ".var/app", ".steam", "Steam",
-	".local/share/Steam", ".wine", "VirtualBox VMs", ".vagrant.d", ".docker", ".minikube", ".android",
+	".cargo/registry", ".rustup", ".gradle", ".m2", "go/pkg", ".local/share/Trash", ".Trash", "Trash",
+	"Library/Caches", "AppData/Local/Temp", "AppData/Local/Packages", ".steam", "Steam",
+	".local/share/Steam", ".wine", "VirtualBox VMs", ".vagrant.d", ".android",
+	// Snap (~/snap/<name>/…) and Flatpak (~/.var/app/<id>/config, data) keep real settings: only
+	// their caches go. Programs, runtimes and container images download again.
+	".local/share/flatpak/repo", ".local/share/flatpak/app", ".local/share/flatpak/runtime", ".local/share/flatpak/appstream",
+	".docker/buildx", ".minikube/cache", ".minikube/machines", ".kube/cache",
+	".local/share/containers/storage/overlay", ".local/share/containers/storage/overlay-images",
+	".local/share/containers/storage/overlay-layers", ".local/share/containers/storage/vfs", ".local/share/containers/cache",
+	".local/share/gnome-boxes/sources",
 	"__pycache__", ".venv", "venv", ".tox", ".mypy_cache", ".pytest_cache", "target/debug", "target/release",
 }
 
@@ -55,6 +63,8 @@ type Unique struct {
 	Scanned   time.Time       `json:"scanned"`
 	// Choices compares how much each kind of backup would take.
 	Choices []Choice `json:"choices"`
+	// System lists settings outside the home folder (Linux /etc), copied too.
+	System []SysFile `json:"systemConfig,omitempty"`
 	// Apps lists installed programs with their data and whether it is saved
 	// (filled in by WithApps).
 	Apps  []apps.App `json:"apps,omitempty"`
@@ -132,6 +142,7 @@ func Select(store *catalog.Store, homeDrive catalog.Drive, opt SelectOptions) (U
 	groups := map[string]*UniqueGroup{}
 	var files []string
 	var sizes []int64
+	newest := newestSnapRevisions(es)
 	for _, e := range es {
 		if e.IsDir {
 			continue
@@ -143,7 +154,7 @@ func Select(store *catalog.Store, homeDrive catalog.Drive, opt SelectOptions) (U
 		}
 		u.home += e.Size
 		u.homeN++
-		if cacheName(e.Path) || rebuild(e.Path) && !InLocation(e.Path, goos) {
+		if cacheName(e.Path) || rebuild(e.Path) && !InLocation(e.Path, goos) || oldSnapRevision(e.Path, newest) {
 			u.Skipped += e.Size
 			continue
 		}
@@ -179,6 +190,9 @@ func Select(store *catalog.Store, homeDrive catalog.Drive, opt SelectOptions) (U
 	}
 	sort.Slice(u.Groups, func(i, j int) bool { return u.Groups[i].Bytes > u.Groups[j].Bytes })
 	u.Choices = choices(u, homeDrive)
+	if goos == runtime.GOOS {
+		u.System = SystemConfig(goos)
+	}
 	u.Locations = FindLocations(files, sizes, goos)
 	u.AppData = AppDataOverview(files, sizes, goos)
 	if goos != "windows" {
@@ -269,6 +283,7 @@ func BackupUnique(store *catalog.Store, u Unique, t Target, progress func(done, 
 	}
 	_ = os.WriteFile(filepath.Join(base, "INSTALLED-PROGRAMS.txt"), []byte(InstalledApps()), 0o644)
 	writeAppFiles(base, u)
+	res.Errors = append(res.Errors, writeSystemFiles(base, u)...)
 	_ = os.WriteFile(filepath.Join(base, "CHECKLIST.txt"), []byte(checklist(u)), 0o644)
 	b, _ := json.MarshalIndent(man, "", "  ")
 	if err := os.WriteFile(filepath.Join(base, "manifest.json"), b, 0o644); err != nil {
@@ -322,10 +337,12 @@ Also:
 [ ] Two-factor authentication: recovery codes, authenticator app on your phone
 [ ] Wi-Fi passwords, VPN settings, printer drivers
 [ ] Files on the desktop and in Downloads that you still need
-[ ] Program list: INSTALLED-PROGRAMS.txt in this folder
+[ ] Program list: INSTALLED-APPS.txt (✓ = its settings are saved); reinstall-apps.sh installs them again
+[ ] Containers and VMs: run save-before-reinstall.sh before you reinstall (Docker/Podman volumes, VMs)
 
 Restore later with:  drive-atlas reinstall restore "<this folder>"
 `)
+	b.WriteString(SystemText(u.System))
 	return b.String()
 }
 
@@ -343,4 +360,33 @@ type RestoreResult struct {
 // Files that are there already are left alone, even if they differ.
 func Restore(backup, home string, progress func(done, total int, name string)) (RestoreResult, error) {
 	return RestoreAny(backup, home, RestoreOptions{Progress: progress})
+}
+
+// Snap keeps a copy of each program's settings for every revision it keeps
+// (~/snap/<name>/<revision>/); only the newest one, and common/, are needed.
+func newestSnapRevisions(es []catalog.Entry) map[string]int {
+	newest := map[string]int{}
+	for _, e := range es {
+		if name, rev, ok := snapRevision(e.Path); ok && rev > newest[name] {
+			newest[name] = rev
+		}
+	}
+	return newest
+}
+
+func snapRevision(rel string) (string, int, bool) {
+	parts := strings.SplitN(rel, "/", 4)
+	if len(parts) < 4 || parts[0] != "snap" {
+		return "", 0, false
+	}
+	rev, err := strconv.Atoi(strings.TrimPrefix(parts[2], "x"))
+	if err != nil {
+		return "", 0, false
+	}
+	return parts[1], rev, true
+}
+
+func oldSnapRevision(rel string, newest map[string]int) bool {
+	name, rev, ok := snapRevision(rel)
+	return ok && rev < newest[name]
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/apps"
@@ -168,7 +169,12 @@ func (s *server) handleReinstallApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u = protect.WithApps(s.store, u, apps.List(), "")
-	writeJSON(w, map[string]any{"apps": u.Apps})
+	before, after := apps.Scripts(u.Apps)
+	groups := map[string]string{}
+	for i, a := range u.Apps {
+		groups[strconv.Itoa(i)] = protect.Group(a)
+	}
+	writeJSON(w, map[string]any{"apps": u.Apps, "groups": groups, "scriptBefore": before, "scriptAfter": after})
 }
 
 func (s *server) handleReinstallBackup(w http.ResponseWriter, r *http.Request) {

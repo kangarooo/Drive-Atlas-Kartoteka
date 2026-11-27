@@ -38,7 +38,7 @@ where a file or setting comes from. See [Names](#names-drive-atlas-uses).
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v1.5.0)
+## What it does (v1.6.0)
 
 - **Recognises every drive.** A tiny hidden `.drive-atlas-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -322,7 +322,7 @@ with rclone). The password is used once and never saved.
 | `drive-atlas backups [--all]` | Folders of photos and videos that exist on only one drive ("only here") or partly, with what one dead disk would take |
 | `drive-atlas health` | Drives over 90 % full, unplugged for 9+ months (spin them up yearly), catalogs over a year old, and the disk's own SMART verdict and bad sectors when `smartctl` is installed |
 | `drive-atlas reinstall check [--all]` | What to save before reinstalling, explained: your files that no other drive has (or, with `--all`, all your files), and the hidden places where programs keep data – browser profiles, mail, keys, Adobe/Capture One/DaVinci Resolve/Ableton/FL Studio/OBS…, game saves, dotfiles – plus an overview of the app-data folders (AppData, Library, .config) and advice: what *not* to save (system folders), and when to make a disk image instead (see [Moving to a new system](#moving-to-a-new-system-v12)) |
-| `drive-atlas reinstall apps [--all] [--json\|--csv]` | Every installed program – name, version, **install date** (or last update, marked `*`), size on disk, where it came from (apt, rpm, pacman, snap, Flatpak, AppImage, Mac app, Homebrew, Windows installer, Microsoft Store) and publisher – with its data folders and a checkmark: **✓** data saved, **◐** partly, **✗** not saved, **!** outside the home folder (copy by hand), **–** no data found. Data folders are found in AppData/Library/.config *and* in places like `Documents\Adobe\Premiere Pro\<version>`, `Documents\Image-Line`, `Documents\My Games` |
+| `drive-atlas reinstall apps [--all] [--system] [--json\|--csv\|--script]` | Every installed program – name, version, **install date** (or last update, marked `*`), size on disk, where it came from (apt, rpm, pacman, snap, Flatpak, AppImage, Mac app, Homebrew, Windows installer, Microsoft Store) and publisher – with its data folders and a checkmark: **✓** data saved, **◐** partly, **✗** not saved, **!** outside the home folder (copy by hand), **–** no data found. Data folders are found in AppData/Library/.config *and* in places like `Documents\Adobe\Premiere Pro\<version>`, `Documents\Image-Line`, `Documents\My Games` |
 | `drive-atlas reinstall backup --to <drive>:<folder> [--format …] [--all]` | Saves it, with `CHECKLIST.txt`, `INSTALLED-APPS.txt` / `installed-apps.csv` / `installed-apps.json` (the list above), `INSTALLED-PROGRAMS.txt` and a manifest of checksums. Formats: `folder` (plain copies), `tar`, `tar.gz`, `tar.zst`, `tar.bz2`, `encrypted` (encrypted) |
 | `drive-atlas reinstall backup --rclone <remote>:<path>` | Encrypted, then uploaded to S3, Backblaze, Google Drive… (AES-256-GCM, key from your password with PBKDF2-SHA256, authenticated chunks) |
 | `drive-atlas reinstall restore <backup> [--only Documents,.ssh] [--to <folder>] [--accept-edited]` | Puts it back – all or a part, into the home folder or elsewhere – never overwriting a file that is there; every file is checked before it is moved into place |
@@ -362,6 +362,42 @@ search. The preview panel shows what a photo shows.
 | **Folder stores** | `drive-atlas folder-store write <drive>:<folder> [-r]` puts a hidden `.drive-atlas.json` in each folder with the ratings, labels and photo words of its files. It travels with the folder – moved, renamed, copied to another drive – and scans read it. Files changed or deleted by another program since are reported |
 
 ## Moving to a new system (v1.2)
+
+**Linux: every app manager, containers and system settings (v1.6).**
+`drive-atlas reinstall apps` (or *Installed programs* in the window app) lists, in three parts:
+
+- **Programs you installed** – shown open, each with three checkmarks: **Saved** (✓ ◐ ✗ ! –),
+  **Settings** (✓ its config/data folders were found) and **Again** (✓ a command to install it again is known).
+- **Containers, volumes, virtual machines and clusters** – shown open.
+- **System programs, libraries and runtimes** – collapsed (add `--system` in the terminal).
+
+| Where it came from | How it is read | Where its settings are |
+|---|---|---|
+| apt / dpkg (Ubuntu, Debian, Mint) | `dpkg-query`, `apt-mark showmanual`, install dates from `/var/log/dpkg.log` | `~/.config/<app>`, `~/.local/share/<app>` |
+| dnf / rpm, pacman | `rpm -qa`, `dnf repoquery --userinstalled`, `pacman -Qi` (explicit vs. dependency) | same |
+| Snap | `snap list` (bases, snapd, themes → system) | `~/snap/<name>/` – only the newest revision is saved |
+| Flatpak – also everything installed with **Bazaar**, GNOME Software, KDE Discover, Warehouse | `flatpak list --app` and `--runtime` | `~/.var/app/<id>/config` and `data` (cache left out); Flatseal permissions in `~/.local/share/flatpak/overrides` |
+| AppImage | files in `~/Applications`, `~/AppImages`, `~/.local/bin`, Downloads | the file itself, `~/.config/<app>` |
+| Homebrew (also on Linux), Nix | `brew info --installed`, `nix profile list` / `nix-env -q` | `~/.config/nix`, home-manager |
+| pipx, npm -g, cargo install | `pipx list`, `npm ls -g`, `cargo install --list` | `~/.config/pip`, `~/.npmrc`, `~/.cargo/config.toml` |
+| Docker, Podman | containers (with their compose folder), named volumes, images | `~/.docker/config.json`, `~/.config/containers`; rootless volumes in `~/.local/share/containers/storage/volumes` (images left out) |
+| Distrobox / Toolbox | `distrobox list` | `~/.config/distrobox` |
+| Kubernetes | `kubectl` contexts, kind, minikube, k3s, MicroK8s | `~/.kube/config`, `~/.config/helm`, `~/.minikube/profiles` |
+| Virtual machines | libvirt / virt-manager / GNOME Boxes, VirtualBox, LXD / Incus, Multipass | `~/.config/libvirt`, `~/.local/share/gnome-boxes`, `~/VirtualBox VMs` |
+
+Desktop settings are found too: GNOME extensions and dconf, KDE Plasma, user services
+(`~/.config/systemd/user`), autostart, fonts, keyrings, dotfiles.
+
+**System settings outside the home folder** (`/etc`) are copied into `system-config/` in the backup:
+software sources and PPAs with their keys, `fstab`, `hosts`, GRUB, Docker/Podman/k3s settings,
+services and timers you added, Samba/NFS/SSH, and **every package config file you changed**
+(found by comparing with dpkg's checksums). Files only root can read (Wi-Fi passwords, crontabs)
+go into `copy-system-settings-with-sudo.sh`.
+
+Every backup also gets two scripts: **`save-before-reinstall.sh`**, which exports Docker/Podman volumes
+and VMs to files, and **`reinstall-apps.sh`**, which installs your programs again (`apt install …`,
+`snap install … --classic`, `flatpak install flathub …`, `pipx install …`, `docker compose up -d` …).
+`drive-atlas reinstall apps --script` prints them.
 
 **How much to back up (v1.5).** `drive-atlas reinstall check` compares the
 choices with their sizes on your computer, and suggests one:

@@ -26,7 +26,7 @@ const reinstallUsage = `usage:
   drive-atlas reinstall check [--all]
   drive-atlas reinstall backup --to <drive>:<folder> [--all] [--format folder|tar|tar.gz|tar.zst|tar.bz2|encrypted]
   drive-atlas reinstall backup --rclone <remote>:<path> [--all]  (encrypted, then uploaded)
-  drive-atlas reinstall apps [--all] [--json|--csv]   installed programs: when installed, size, and ✓ whether their data is saved
+  drive-atlas reinstall apps [--all] [--system] [--json|--csv|--script]   installed programs, containers, VMs: when installed, size, ✓ whether their settings are saved, commands to install them again
   drive-atlas reinstall restore <backup folder or file> [--only Documents,.ssh] [--to <folder>] [--accept-edited]`
 
 func cmdReinstall(st *catalog.Store, args []string) error {
@@ -51,6 +51,8 @@ func cmdReinstall(st *catalog.Store, args []string) error {
 	encrypt := fs.Bool("encrypt", false, "same as --format encrypted")
 	asJSON := fs.Bool("json", false, "apps: print JSON")
 	asCSV := fs.Bool("csv", false, "apps: print CSV (spreadsheet)")
+	withSystem := fs.Bool("system", false, "apps: also list system programs, libraries and runtimes")
+	script := fs.Bool("script", false, "apps: print reinstall-apps.sh (and save-before-reinstall.sh) instead")
 	remote := fs.String("rclone", "", "upload to online storage, e.g. b2:backups (encrypted unless --format says otherwise)")
 	if _, err := parseFlags(fs, args[1:]); err != nil {
 		return err
@@ -71,13 +73,22 @@ func cmdReinstall(st *catalog.Store, args []string) error {
 	u = protect.WithApps(st, u, apps.List(), "")
 	if args[0] == "apps" {
 		switch {
+		case *script:
+			before, after := apps.Scripts(u.Apps)
+			if before != "" {
+				fmt.Println("# ===== save-before-reinstall.sh =====")
+				fmt.Print(before)
+				fmt.Println()
+			}
+			fmt.Println("# ===== reinstall-apps.sh =====")
+			fmt.Print(after)
 		case *asJSON:
 			b, _ := json.MarshalIndent(u.Apps, "", "  ")
 			fmt.Println(string(b))
 		case *asCSV:
 			fmt.Print(protect.AppsCSV(u.Apps))
 		default:
-			fmt.Print(protect.AppsText(u.Apps))
+			fmt.Print(protect.AppsText(u.Apps, *withSystem))
 			if !*all {
 				fmt.Println("Checkmarks are for the smallest backup (only what no other drive has); add --all for a backup of all your files.")
 			}
@@ -149,6 +160,19 @@ func printCheck(u protect.Unique, hd catalog.Drive) {
 	fmt.Print(protect.ChoicesText(u.Choices))
 	fmt.Println("  → = suggested. Whole disk = an image (drive-atlas image); main folders = --all; smallest = the default.")
 	fmt.Println("  See each program and whether its data is saved:  drive-atlas reinstall apps")
+	if n := len(u.System); n > 0 {
+		root := 0
+		for _, f := range u.System {
+			if !f.Readable {
+				root++
+			}
+		}
+		fmt.Printf("\n%s: %d files from /etc (software sources, fstab, services, settings you changed) are copied to system-config/", color("System settings", "\x1b[1m"), n)
+		if root > 0 {
+			fmt.Printf("; %d only root can read – the backup gets copy-system-settings-with-sudo.sh", root)
+		}
+		fmt.Println()
+	}
 	fmt.Println()
 	for i, g := range u.Groups {
 		if i >= 15 {

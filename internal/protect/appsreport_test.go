@@ -1,6 +1,9 @@
 package protect
 
 import (
+	"archive/tar"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -57,8 +60,8 @@ func TestWithAppsWindows(t *testing.T) {
 	if by["7-Zip 23.01 (x64)"].Status != "no data" {
 		t.Errorf("7-zip %+v", by["7-Zip 23.01 (x64)"])
 	}
-	txt := AppsText(u.Apps)
-	if !strings.Contains(txt, "✓  Adobe Premiere Pro 2024") || !strings.Contains(AppsCSV(u.Apps), "Documents/Adobe/Premiere Pro") {
+	txt := AppsText(u.Apps, false)
+	if !strings.Contains(txt, "✓    ✓    –   Adobe Premiere Pro 2024") || !strings.Contains(AppsCSV(u.Apps), "Documents/Adobe/Premiere Pro") {
 		t.Error(txt)
 	}
 	// Choices: main folders vs. only what no other drive has.
@@ -90,5 +93,41 @@ func TestWithAppsNotSaved(t *testing.T) {
 	u = WithApps(st, u, []apps.App{{Name: "darktable", ID: "darktable", Source: "apt"}}, "linux")
 	if u.Apps[0].Status != "partly" {
 		t.Errorf("%+v", u.Apps[0])
+	}
+}
+
+func TestBackupKeepsSystemSettingsAndScripts(t *testing.T) {
+	home := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(home, ".docker"), 0o755)
+	_ = os.WriteFile(filepath.Join(home, ".docker/config.json"), []byte("{}"), 0o644)
+	etc := filepath.Join(t.TempDir(), "fstab")
+	_ = os.WriteFile(etc, []byte("UUID=x / ext4 defaults 0 1\n"), 0o644)
+	u := Unique{Folder: home, Paths: []string{".docker/config.json"}, Files: 1,
+		System: []SysFile{{Path: etc, Why: "drives", Readable: true}, {Path: "/etc/NetworkManager/system-connections/home.nmconnection", Why: "Wi-Fi"}},
+		Apps: []apps.App{{Name: "gimp", Source: "apt", Reinstall: "sudo apt install gimp", Status: "no data"},
+			{Name: "db_data", Source: "docker", Kind: "volume", Reinstall: "docker run … db_data.tar.gz", Status: "copy by hand"}}}
+	dir := t.TempDir()
+	if _, err := BackupArchive(u, dir, FormatTar, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	ms, _ := filepath.Glob(filepath.Join(dir, "*.tar"))
+	if len(ms) != 1 {
+		t.Fatalf("no tar in %s", dir)
+	}
+	f, _ := os.Open(ms[0])
+	defer f.Close()
+	names := map[string]bool{}
+	tr := tar.NewReader(f)
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		names[h.Name] = true
+	}
+	for _, want := range []string{"system-config" + etc, "reinstall-apps.sh", "save-before-reinstall.sh", "copy-system-settings-with-sudo.sh", "INSTALLED-APPS.txt", "home/.docker/config.json"} {
+		if !names[want] {
+			t.Errorf("missing %s in %v", want, names)
+		}
 	}
 }

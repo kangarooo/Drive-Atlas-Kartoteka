@@ -49,6 +49,20 @@ func init() {
 		{"", "chat", "WhatsApp Desktop", []string{"AppData/Local/Packages/5319275A.WhatsAppDesktop_*"}, "chats come back from the phone; files sent may be only here"},
 		{"", "games", "Electronic Arts and Sims saves", []string{"Documents/Electronic Arts"}, "Sims households, mods, screenshots"},
 		{"", "games", "Minecraft worlds", []string{".minecraft", "Library/Application Support/minecraft"}, "saves/ holds your worlds"},
+		// Linux: app managers, containers, clusters, VMs, desktop
+		{"linux", "system", "Snap settings (per program)", []string{"snap/*"}, "~/snap/<name> keeps each snap's settings; the newest revision is saved"},
+		{"linux", "system", "Flatpak permissions (Flatseal) and settings", []string{".local/share/flatpak/overrides", ".var/app/*/config", ".var/app/*/data"}, "~/.var/app/<id> keeps each Flatpak's settings – also apps from Bazaar, GNOME Software and Discover"},
+		{"linux", "system", "Bazaar app store settings", []string{".var/app/io.github.kolunmi.Bazaar/config", ".config/bazaar"}, ""},
+		{"linux", "system", "AppImage launchers", []string{"Applications", "AppImages", ".local/share/applications"}, "AppImages are single files – kept if they are in your home folder"},
+		{"linux", "system", "Services and autostart you set up", []string{".config/systemd/user", ".config/autostart", ".config/environment.d"}, "user services (systemctl --user) and programs that start at login"},
+		{"linux", "system", "GNOME extensions and settings", []string{".local/share/gnome-shell/extensions", ".config/dconf/user", ".config/gtk-3.0", ".config/gtk-4.0", ".config/monitors.xml"}, "also export with: dconf dump / > gnome-settings.ini"},
+		{"linux", "system", "KDE Plasma settings", []string{".config/kwinrc", ".config/kglobalshortcutsrc", ".config/plasmashellrc", ".local/share/plasma", ".local/share/konsole", ".config/dolphinrc"}, ""},
+		{"", "dev", "Docker settings and contexts", []string{".docker/config.json", ".docker/contexts", ".docker/daemon.json", "Library/Group Containers/group.com.docker"}, "config.json may hold registry logins. Volumes are outside the home folder: see the export script"},
+		{"linux", "dev", "Podman settings and rootless volumes", []string{".config/containers", ".local/share/containers/storage/volumes"}, "images download again; volumes hold your data"},
+		{"", "dev", "Kubernetes and Helm", []string{".kube/config", ".kube/kubectx", ".config/helm", ".local/share/helm", ".minikube/profiles", ".minikube/config", ".config/k9s", ".config/kind"}, "cluster connections and repos; workloads stay in the cluster – keep your manifests"},
+		{"linux", "dev", "Distrobox and Toolbox", []string{".config/distrobox", ".distroboxrc", ".config/toolbox"}, "the containers themselves are not kept – note what you installed in them"},
+		{"linux", "dev", "Virtual machines (libvirt, GNOME Boxes, VirtualBox)", []string{".config/libvirt", ".local/share/libvirt/images", ".local/share/gnome-boxes", ".config/VirtualBox"}, "disk images are big; system VMs are in /var/lib/libvirt/images (sudo)"},
+		{"linux", "dev", "Language tool settings", []string{".config/pip", ".pip", ".config/pipx", ".cargo/config.toml", ".cargo/credentials.toml", ".npmrc", ".yarnrc", ".config/nix", ".config/home-manager", ".nix-channels"}, "the tools install again with the reinstall script"},
 		{"", "system", "qBittorrent and VLC", []string{"AppData/Roaming/qBittorrent", ".config/qBittorrent", ".local/share/qBittorrent", "AppData/Roaming/vlc", ".config/vlc"}, "torrent list, playlists"},
 	}...)
 }
@@ -88,7 +102,11 @@ var locationApps = map[string][]string{
 	"Notepad++, FileZilla and WinSCP": {"notepad", "filezilla", "winscp"}, "KeePassXC settings": {"keepassxc"},
 	"Anki flashcards": {"anki"}, "OneNote notebooks on this computer": {"onenote"}, "WhatsApp Desktop": {"whatsapp"},
 	"Electronic Arts and Sims saves": {"sims", "electronicarts", "eaapp"}, "Minecraft worlds": {"minecraft"},
-	"qBittorrent and VLC": {"qbittorrent", "vlc"},
+	"qBittorrent and VLC":       {"qbittorrent", "vlc"},
+	"Bazaar app store settings": {"bazaar"}, "Docker settings and contexts": {"docker"},
+	"Podman settings and rootless volumes": {"podman"}, "Kubernetes and Helm": {"kubernetes", "kubectl", "helm", "minikube", "kind", "k9s"},
+	"Distrobox and Toolbox": {"distrobox", "toolbox"}, "Virtual machines (libvirt, GNOME Boxes, VirtualBox)": {"libvirt", "virtualbox", "gnomeboxes", "virtmanager", "qemu"},
+	"Language tool settings": {"pipx", "cargo", "npm", "nix"},
 }
 
 func norm(s string) string {
@@ -243,7 +261,7 @@ func WithApps(store *catalog.Store, u Unique, list []apps.App, goos string) Uniq
 
 	out := make([]apps.App, 0, len(list))
 	for _, a := range list {
-		keyText := norm(a.Name + " " + a.ID)
+		keyText := norm(a.Name + " " + a.ID + " " + a.Source)
 		seen := map[string]bool{}
 		addData := func(p string, known, advice string, outside bool) {
 			if seen[p] {
@@ -264,8 +282,11 @@ func WithApps(store *catalog.Store, u Unique, list []apps.App, goos string) Uniq
 			a.Data = append(a.Data, d)
 		}
 		for _, l := range found {
+			if a.Kind == "container" || a.Kind == "volume" || a.Kind == "image" {
+				break
+			}
 			for _, w := range locationApps[l.Name] {
-				if strings.Contains(keyText, norm(w)) {
+				if wordMatches(a, keyText, norm(w)) {
 					for _, p := range l.Paths {
 						addData(p, l.Name, l.Advice, outside(p))
 					}
@@ -277,6 +298,17 @@ func WithApps(store *catalog.Store, u Unique, list []apps.App, goos string) Uniq
 		for _, c := range cands {
 			if folderMatches(c, keys) && dirs[c].files > 0 {
 				addData(c, "", "", false)
+			}
+		}
+		if (a.Kind == "volume" || a.Kind == "vm" || a.Kind == "cluster") && a.Location != "" {
+			home := strings.TrimSuffix(filepath.ToSlash(u.Folder), "/")
+			loc := filepath.ToSlash(a.Location)
+			if rel, ok := strings.CutPrefix(loc, home+"/"); ok && home != "" {
+				if dirs[rel].files > 0 {
+					addData(rel, "", "", false)
+				}
+			} else {
+				addData(loc, "", a.Note, true)
 			}
 		}
 		switch a.Source {
@@ -319,6 +351,18 @@ func WithApps(store *catalog.Store, u Unique, list []apps.App, goos string) Uniq
 	}
 	u.Apps = out
 	return u
+}
+
+// wordMatches says whether a knowledge-base word names this app: short words
+// must be the start of its name or its source, so "nix" is not found in "Phoenix".
+func wordMatches(a apps.App, keyText, w string) bool {
+	if w == "" {
+		return false
+	}
+	if len(w) >= 6 {
+		return strings.Contains(keyText, w)
+	}
+	return strings.HasPrefix(norm(a.Name), w) || norm(a.Source) == w || strings.HasPrefix(norm(a.ID), w)
 }
 
 func status(ds []apps.Data) string {
@@ -431,40 +475,89 @@ func ChoicesText(cs []Choice) string {
 
 // ---------- installed-apps files kept with the backup ----------
 
-// AppsText is a readable table of the installed apps with checkmarks.
-func AppsText(as []apps.App) string {
+// Group says which list an app belongs to: "user" (programs the person
+// installed), "env" (containers, volumes, VMs, clusters) or "system".
+func Group(a apps.App) string {
+	switch {
+	case a.System:
+		return "system"
+	case a.Kind == "container" || a.Kind == "volume" || a.Kind == "vm" || a.Kind == "cluster":
+		return "env"
+	}
+	return "user"
+}
+
+var groupTitles = map[string]string{"user": "Programs you installed", "env": "Containers, volumes, virtual machines and clusters", "system": "System programs, libraries and runtimes"}
+
+func dataFound(a apps.App) bool {
+	for _, d := range a.Data {
+		if d.Files > 0 || d.Outside {
+			return true
+		}
+	}
+	return false
+}
+
+// AppsText is a readable table of the installed apps with checkmarks, in
+// three parts; the system part only when withSystem is set (it is long).
+func AppsText(as []apps.App, withSystem bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Installed programs – made by Drive Atlas on %s\n", time.Now().Format("2006-01-02 15:04"))
-	b.WriteString("✓ data saved   ◐ partly saved   ✗ data not saved   ! copy by hand (outside the home folder)   – no data found\n\n")
-	fmt.Fprintf(&b, "   %-40s %-18s %-11s %9s  %-13s %s\n", "Program", "Version", "Installed", "Size", "From", "Data")
+	b.WriteString("Saved: ✓ data saved  ◐ partly  ✗ not saved  ! copy by hand (outside the home folder)  – no data found\n")
+	b.WriteString("Cfg: ✓ its settings/data folders were found    Again: ✓ a command to install it again is in reinstall-apps.sh\n")
+	counts := map[string]int{}
 	for _, a := range as {
-		when := ""
-		if !a.Installed.IsZero() {
-			when = a.Installed.Format("2006-01-02")
-			if a.DateKind == "updated" {
-				when += "*"
+		counts[Group(a)]++
+	}
+	for _, g := range []string{"user", "env", "system"} {
+		if counts[g] == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "\n%s (%d)\n", groupTitles[g], counts[g])
+		if g == "system" && !withSystem {
+			b.WriteString("  (not listed – add --system; they come with the new system or with the programs above)\n")
+			continue
+		}
+		fmt.Fprintf(&b, "Saved Cfg Again  %-38s %-18s %-11s %9s  %-10s %s\n", "Program", "Version", "Installed", "Size", "From", "Data")
+		for _, a := range as {
+			if Group(a) != g {
+				continue
 			}
-		}
-		size := ""
-		if a.Size > 0 {
-			size = format.Size(a.Size)
-		}
-		var data int64
-		for _, d := range a.Data {
-			data += d.Bytes
-		}
-		dataText := ""
-		if len(a.Data) > 0 {
-			dataText = format.Size(data) + " in " + a.Data[0].Path
-			if len(a.Data) > 1 {
-				dataText += fmt.Sprintf(" +%d more", len(a.Data)-1)
+			when := ""
+			if !a.Installed.IsZero() {
+				when = a.Installed.Format("2006-01-02")
+				if a.DateKind == "updated" {
+					when += "*"
+				}
 			}
-		}
-		fmt.Fprintf(&b, "%s  %-40s %-18s %-11s %9s  %-13s %s\n", Mark(a.Status), format.Fit(a.Name, 40), format.Fit(a.Version, 18),
-			when, size, a.Source, dataText)
-		for _, d := range a.Data {
-			if d.Outside {
-				fmt.Fprintf(&b, "     ! %s – outside the home folder, copy it by hand\n", d.Path)
+			size := ""
+			if a.Size > 0 {
+				size = format.Size(a.Size)
+			}
+			var data int64
+			for _, d := range a.Data {
+				data += d.Bytes
+			}
+			dataText := ""
+			if len(a.Data) > 0 {
+				dataText = format.Size(data) + " in " + a.Data[0].Path
+				if len(a.Data) > 1 {
+					dataText += fmt.Sprintf(" +%d more", len(a.Data)-1)
+				}
+			}
+			cfg, again := "–", "–"
+			if dataFound(a) {
+				cfg = "✓"
+			}
+			if a.Reinstall != "" {
+				again = "✓"
+			}
+			fmt.Fprintf(&b, "  %s    %s    %s   %-38s %-18s %-11s %9s  %-10s %s\n", Mark(a.Status), cfg, again, format.Fit(a.Name, 38), format.Fit(a.Version, 18),
+				when, size, format.Fit(a.Source, 10), dataText)
+			for _, d := range a.Data {
+				if d.Outside {
+					fmt.Fprintf(&b, "                 ! %s – outside the home folder, copy it by hand\n", d.Path)
+				}
 			}
 		}
 	}
@@ -476,8 +569,8 @@ func AppsText(as []apps.App) string {
 func AppsCSV(as []apps.App) string {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
-	_ = w.Write([]string{"Saved", "Status", "Program", "Version", "Installed", "Date is", "Size (MB)", "Source", "Publisher",
-		"Data folder", "Data files", "Data saved", "Data (MB)", "Note"})
+	_ = w.Write([]string{"Group", "Saved", "Status", "Settings found", "Program", "Version", "Installed", "Date is", "Size (MB)", "Source", "Kind",
+		"Publisher", "Install again with", "Data folder", "Data files", "Data saved", "Data (MB)", "Note"})
 	mb := func(n int64) string {
 		if n == 0 {
 			return ""
@@ -489,15 +582,22 @@ func AppsCSV(as []apps.App) string {
 		if !a.Installed.IsZero() {
 			when = a.Installed.Format("2006-01-02")
 		}
-		base := []string{Mark(a.Status), a.Status, a.Name, a.Version, when, a.DateKind, mb(a.Size), a.Source, a.Publisher}
+		found := "no"
+		if dataFound(a) {
+			found = "yes"
+		}
+		base := []string{groupTitles[Group(a)], Mark(a.Status), a.Status, found, a.Name, a.Version, when, a.DateKind, mb(a.Size), a.Source, a.Kind, a.Publisher, a.Reinstall}
 		if len(a.Data) == 0 {
-			_ = w.Write(append(base, "", "", "", "", ""))
+			_ = w.Write(append(base, "", "", "", "", a.Note))
 			continue
 		}
 		for _, d := range a.Data {
 			note := d.Advice
 			if d.Outside {
 				note = "outside the home folder – copy by hand. " + note
+			}
+			if note == "" {
+				note = a.Note
 			}
 			_ = w.Write(append(append([]string{}, base...), d.Path, fmt.Sprint(d.Files), fmt.Sprint(d.Saved), mb(d.Bytes), strings.TrimSpace(note)))
 		}
@@ -512,7 +612,7 @@ func writeAppFiles(dir string, u Unique) {
 	if len(u.Apps) == 0 {
 		return
 	}
-	_ = os.WriteFile(filepath.Join(dir, "INSTALLED-APPS.txt"), []byte(AppsText(u.Apps)), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "INSTALLED-APPS.txt"), []byte(AppsText(u.Apps, true)), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "installed-apps.csv"), []byte(AppsCSV(u.Apps)), 0o644)
 	if b, err := json.MarshalIndent(u.Apps, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(dir, "installed-apps.json"), b, 0o644)

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/apps"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/vault"
 )
 
@@ -210,7 +211,7 @@ func writeTar(w io.Writer, u Unique, res *EncryptedResult, progress func(done, t
 	}
 	if len(u.Apps) > 0 {
 		appsJSON, _ := json.MarshalIndent(u.Apps, "", "  ")
-		for name, body := range map[string]string{"INSTALLED-APPS.txt": AppsText(u.Apps), "installed-apps.csv": AppsCSV(u.Apps), "installed-apps.json": string(appsJSON)} {
+		for name, body := range map[string]string{"INSTALLED-APPS.txt": AppsText(u.Apps, true), "installed-apps.csv": AppsCSV(u.Apps), "installed-apps.json": string(appsJSON)} {
 			if err := addText(name, body); err != nil {
 				return err
 			}
@@ -218,6 +219,34 @@ func writeTar(w io.Writer, u Unique, res *EncryptedResult, progress func(done, t
 	}
 	if err := addText("INSTALLED-PROGRAMS.txt", InstalledApps()); err != nil {
 		return err
+	}
+	before, after := apps.Scripts(u.Apps)
+	for name, body := range map[string]string{"save-before-reinstall.sh": before, "reinstall-apps.sh": after, "copy-system-settings-with-sudo.sh": sudoCopyScript(u.System)} {
+		if body == "" {
+			continue
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), ModTime: time.Now()}); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(tw, body); err != nil {
+			return err
+		}
+	}
+	for _, f := range u.System {
+		if !f.Readable {
+			continue
+		}
+		b, err := os.ReadFile(f.Path)
+		if err != nil {
+			res.Errors = append(res.Errors, f.Path+": "+err.Error())
+			continue
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: "system-config" + f.Path, Mode: 0o600, Size: int64(len(b)), ModTime: time.Now()}); err != nil {
+			return err
+		}
+		if _, err := tw.Write(b); err != nil {
+			return err
+		}
 	}
 	for i, rel := range u.Paths {
 		if progress != nil {

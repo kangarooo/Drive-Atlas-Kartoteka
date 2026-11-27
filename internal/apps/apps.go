@@ -37,11 +37,15 @@ type App struct {
 	Source    string    `json:"source"`            // apt, rpm, pacman, snap, flatpak, appimage, mac app, homebrew, windows, store
 	Publisher string    `json:"publisher,omitempty"`
 	Installed time.Time `json:"installed,omitempty"`
-	DateKind  string    `json:"dateKind,omitempty"` // "installed" or "updated" (when only the last update is known)
-	Size      int64     `json:"size,omitempty"`     // bytes on disk, 0 = unknown
-	Location  string    `json:"location,omitempty"` // where the program itself is
-	Data      []Data    `json:"data,omitempty"`     // its data folders (filled in by the backup)
-	Status    string    `json:"status,omitempty"`   // saved, partly, not saved, outside, no data (filled in by the backup)
+	DateKind  string    `json:"dateKind,omitempty"`  // "installed" or "updated" (when only the last update is known)
+	Size      int64     `json:"size,omitempty"`      // bytes on disk, 0 = unknown
+	Location  string    `json:"location,omitempty"`  // where the program itself is
+	Kind      string    `json:"kind,omitempty"`      // "" (a program), runtime, tool, container, volume, image, vm, cluster
+	System    bool      `json:"system,omitempty"`    // came with the system or was pulled in by another program
+	Reinstall string    `json:"reinstall,omitempty"` // command that installs it again on the new system
+	Note      string    `json:"note,omitempty"`
+	Data      []Data    `json:"data,omitempty"`   // its data folders (filled in by the backup)
+	Status    string    `json:"status,omitempty"` // saved, partly, not saved, outside, no data (filled in by the backup)
 }
 
 // Data is a folder (or file) where a program keeps its data.
@@ -70,7 +74,14 @@ func List() []App {
 		out = append(out, snapApps()...)
 		out = append(out, flatpakApps()...)
 		out = append(out, appImages()...)
+		out = append(out, brewApps()...) // Homebrew on Linux
+		out = append(out, nixApps()...)
+		out = append(out, distroboxes()...)
+		out = append(out, virtualMachines()...)
 	}
+	out = append(out, devTools()...)
+	out = append(out, containerApps()...)
+	out = append(out, clusters()...)
 	return Sort(out)
 }
 
@@ -96,7 +107,16 @@ func Sort(as []App) []App {
 // run executes a command with a time limit and returns its output.
 func run(name string, args ...string) ([]byte, bool) {
 	if _, err := exec.LookPath(name); err != nil {
-		return nil, false
+		found := false
+		for _, dir := range extraBin() {
+			if p := filepath.Join(dir, name); isExec(p) {
+				name, found = p, true
+				break
+			}
+		}
+		if !found {
+			return nil, false
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -162,7 +182,7 @@ func linuxPackages() []App {
 		}
 		return ParseRPM(out, user)
 	}
-	if out, ok := run("pacman", "-Qei"); ok {
+	if out, ok := run("pacman", "-Qi"); ok {
 		return ParsePacman(out)
 	}
 	return nil
@@ -181,21 +201,24 @@ func ParseDpkg(out []byte, manual, initial map[string]bool, dates map[string]tim
 			continue
 		}
 		name := f[0]
-		if len(manual) > 0 && !manual[name] {
-			continue
-		}
-		if initial[name] {
-			continue
-		}
-		// Parts of the system itself, and libraries other programs pulled in.
+		// Pulled in by other programs, put there by the installer, or a part of
+		// the system itself (libraries, kernels, fonts, translations).
+		system := len(manual) > 0 && !manual[name] || initial[name]
 		if len(f) >= 7 {
 			prio, sec := strings.TrimSpace(f[5]), strings.TrimSpace(f[6])
 			if prio == "required" || prio == "important" || strings.HasSuffix(sec, "libs") || strings.HasSuffix(sec, "libdevel") ||
 				sec == "kernel" || strings.HasSuffix(sec, "/kernel") || strings.HasSuffix(sec, "fonts") || strings.HasSuffix(sec, "localization") {
-				continue
+				system = true
 			}
 		}
-		a := App{Name: name, ID: name, Version: f[1], Source: "apt", Publisher: maintainer(f[3])}
+		if strings.HasPrefix(name, "lib") && !strings.HasPrefix(name, "libreoffice") || strings.HasPrefix(name, "gir1.2-") ||
+			strings.HasSuffix(name, "-common") || strings.HasSuffix(name, "-data") || strings.HasPrefix(name, "linux-") {
+			system = true
+		}
+		a := App{Name: name, ID: name, Version: f[1], Source: "apt", Publisher: maintainer(f[3]), System: system}
+		if !system {
+			a.Reinstall = "sudo apt install " + name
+		}
 		if kb, err := strconv.ParseInt(strings.TrimSpace(f[2]), 10, 64); err == nil {
 			a.Size = kb * 1024
 		}
@@ -295,10 +318,11 @@ func ParseRPM(out []byte, user map[string]bool) []App {
 		if len(f) < 5 || f[0] == "" || strings.HasPrefix(f[0], "gpg-pubkey") {
 			continue
 		}
-		if len(user) > 0 && !user[f[0]] {
-			continue
+		a := App{Name: f[0], ID: f[0], Version: f[1], Source: "rpm", Publisher: strings.TrimSpace(f[4]), DateKind: "installed",
+			System: len(user) > 0 && !user[f[0]]}
+		if !a.System {
+			a.Reinstall = "sudo dnf install " + f[0]
 		}
-		a := App{Name: f[0], ID: f[0], Version: f[1], Source: "rpm", Publisher: strings.TrimSpace(f[4]), DateKind: "installed"}
 		if a.Publisher == "(none)" {
 			a.Publisher = ""
 		}
@@ -318,6 +342,9 @@ func ParsePacman(out []byte) []App {
 	flush := func() {
 		if a.Name != "" {
 			a.Source = "pacman"
+			if !a.System {
+				a.Reinstall = "sudo pacman -S " + a.Name
+			}
 			apps = append(apps, a)
 		}
 		a = App{}
@@ -341,6 +368,8 @@ func ParsePacman(out []byte) []App {
 			a.Publisher = maintainer(v)
 		case "Installed Size":
 			a.Size = parseHumanSize(v)
+		case "Install Reason":
+			a.System = strings.Contains(v, "dependency")
 		case "Install Date":
 			for _, layout := range []string{"Mon 02 Jan 2006 15:04:05 MST", "Mon 2 Jan 2006 15:04:05 MST", "Mon Jan 2 15:04:05 2006", time.RFC1123} {
 				if t, err := time.Parse(layout, v); err == nil {
@@ -402,12 +431,20 @@ func ParseSnapList(out []byte, snapsDir string) []App {
 		}
 		name, ver, rev := f[0], f[1], f[2]
 		notes := f[len(f)-1]
-		if strings.Contains(notes, "base") || strings.Contains(notes, "snapd") || name == "snapd" ||
-			strings.HasPrefix(name, "core") || strings.HasPrefix(name, "gnome-") || strings.HasPrefix(name, "kf5-") ||
-			strings.HasPrefix(name, "gtk-") || strings.HasPrefix(name, "mesa-") || name == "bare" || strings.HasSuffix(name, "-themes") {
-			continue
+		system := strings.Contains(notes, "base") || strings.Contains(notes, "snapd") || name == "snapd" ||
+			strings.HasPrefix(name, "core") || strings.HasPrefix(name, "gnome-") || strings.HasPrefix(name, "kf5-") || strings.HasPrefix(name, "kf6-") ||
+			strings.HasPrefix(name, "gtk-") || strings.HasPrefix(name, "mesa-") || name == "bare" || strings.HasSuffix(name, "-themes") ||
+			name == "snap-store" || name == "firmware-updater" || name == "desktop-security-center" || name == "prompting-client" || name == "snapd-desktop-integration"
+		a := App{Name: name, ID: name, Version: ver, Source: "snap", Location: "/snap/" + name, System: system}
+		if !system {
+			a.Reinstall = "sudo snap install " + name
+			if len(f) >= 4 && f[3] != "-" && f[3] != "latest/stable" {
+				a.Reinstall += " --channel=" + f[3]
+			}
+			if strings.Contains(notes, "classic") {
+				a.Reinstall += " --classic"
+			}
 		}
-		a := App{Name: name, ID: name, Version: ver, Source: "snap", Location: "/snap/" + name}
 		if len(f) >= 5 {
 			a.Publisher = strings.TrimSuffix(f[4], "✓")
 			a.Publisher = strings.TrimSuffix(a.Publisher, "**")
@@ -422,17 +459,26 @@ func ParseSnapList(out []byte, snapsDir string) []App {
 }
 
 func flatpakApps() []App {
-	out, ok := run("flatpak", "list", "--app", "--columns=application,name,version,size,installation,origin")
-	if !ok {
-		return nil
-	}
 	home, _ := os.UserHomeDir()
-	return ParseFlatpakList(out, func(id, inst string) string {
-		if inst == "user" {
-			return filepath.Join(home, ".local/share/flatpak/app", id)
+	dir := func(kind string) func(id, inst string) string {
+		return func(id, inst string) string {
+			if inst == "user" {
+				return filepath.Join(home, ".local/share/flatpak", kind, id)
+			}
+			return filepath.Join("/var/lib/flatpak", kind, id)
 		}
-		return filepath.Join("/var/lib/flatpak/app", id)
-	})
+	}
+	var apps []App
+	if out, ok := run("flatpak", "list", "--app", "--columns=application,name,version,size,installation,origin"); ok {
+		apps = append(apps, ParseFlatpakList(out, dir("app"))...)
+	}
+	if out, ok := run("flatpak", "list", "--runtime", "--columns=application,name,version,size,installation,origin"); ok {
+		for _, a := range ParseFlatpakList(out, dir("runtime")) {
+			a.System, a.Kind, a.Reinstall = true, "runtime", ""
+			apps = append(apps, a)
+		}
+	}
+	return apps
 }
 
 // ParseFlatpakList turns `flatpak list --app --columns=application,name,
@@ -452,9 +498,19 @@ func ParseFlatpakList(out []byte, appDir func(id, installation string) string) [
 		if len(f) > 4 {
 			inst = f[4]
 		}
+		origin := ""
 		if len(f) > 5 {
-			a.Publisher = f[5]
+			origin = strings.TrimSpace(f[5])
 		}
+		a.Note = "Flatpak from " + origin + " – what GNOME Software, Bazaar, KDE Discover and Warehouse install; settings in ~/.var/app/" + a.ID
+		a.Reinstall = "flatpak install -y "
+		if inst == "user" {
+			a.Reinstall += "--user "
+		}
+		if origin != "" {
+			a.Reinstall += origin + " "
+		}
+		a.Reinstall += a.ID
 		if appDir != nil {
 			dir := appDir(f[0], inst)
 			a.Location = dir
@@ -478,7 +534,8 @@ func appImages() []App {
 				continue
 			}
 			p := filepath.Join(home, dir, e.Name())
-			a := App{Name: strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())), Source: "appimage", Location: p}
+			a := App{Name: strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())), Source: "appimage", Location: p,
+				Note: "an AppImage is one file: the backup keeps it if it is in your home folder"}
 			if fi, err := e.Info(); err == nil {
 				a.Size = fi.Size()
 			}
@@ -584,7 +641,7 @@ func ParseBrew(out []byte, cellar string) []App {
 		if len(f.Installed) == 0 || !f.Installed[0].OnRequest {
 			continue
 		}
-		a := App{Name: f.Name, ID: f.Name, Version: f.Installed[0].Version, Source: "homebrew"}
+		a := App{Name: f.Name, ID: f.Name, Version: f.Installed[0].Version, Source: "homebrew", Reinstall: "brew install " + f.Name}
 		if f.Installed[0].Time > 0 {
 			a.Installed, a.DateKind = time.Unix(f.Installed[0].Time, 0), "installed"
 		}
@@ -599,7 +656,7 @@ func ParseBrew(out []byte, cellar string) []App {
 		if len(c.Name) > 0 {
 			name = c.Name[0]
 		}
-		a := App{Name: name, ID: c.Token, Version: c.Installed, Source: "homebrew cask"}
+		a := App{Name: name, ID: c.Token, Version: c.Installed, Source: "homebrew cask", Reinstall: "brew install --cask " + c.Token}
 		if c.InstalledTime > 0 {
 			a.Installed, a.DateKind = time.Unix(c.InstalledTime, 0), "installed"
 		}
