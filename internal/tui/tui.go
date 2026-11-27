@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/diskcheck"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/format"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/media"
@@ -67,6 +68,7 @@ type loc struct {
 }
 
 type scanEvent struct {
+	health  string // a finished health check, shown in the status line
 	driveID string
 	prog    *scan.Progress
 	done    *scan.Result
@@ -111,13 +113,14 @@ type app struct {
 	diffLines  []string
 	diffOff    int
 
-	thumbs   map[string]image.Image
-	copies   map[string][]loc
-	scanning string
-	events   chan scanEvent
-	watcher  drives.Watcher
-	quit     bool
-	mu       sync.Mutex
+	thumbs      map[string]image.Image
+	copies      map[string][]loc
+	scanning    string
+	events      chan scanEvent
+	connectedAt map[string]time.Time
+	watcher     drives.Watcher
+	quit        bool
+	mu          sync.Mutex
 }
 
 // Run starts the interactive interface.
@@ -137,12 +140,13 @@ func Run(store *catalog.Store) error {
 	}()
 
 	a := &app{
-		store:   store,
-		views:   map[string]*driveView{},
-		mode:    "browse",
-		preview: true,
-		thumbs:  map[string]image.Image{},
-		events:  make(chan scanEvent, 64),
+		store:       store,
+		views:       map[string]*driveView{},
+		mode:        "browse",
+		preview:     true,
+		thumbs:      map[string]image.Image{},
+		events:      make(chan scanEvent, 64),
+		connectedAt: map[string]time.Time{},
 	}
 	a.refreshDrives(true)
 	_, _, _ = a.watcher.Poll() // remember the starting set of volumes
@@ -164,6 +168,10 @@ func Run(store *catalog.Store) error {
 			}
 			a.key(k)
 		case ev := <-a.events:
+			if ev.health != "" {
+				a.setStatus(ev.health)
+				break
+			}
 			a.scanEvent(ev)
 		case <-poll.C:
 			a.pollDrives()
@@ -281,6 +289,17 @@ func (a *app) pollDrives() {
 		}
 		if e.Connected {
 			msgs = append(msgs, "🔌 connected: "+name)
+			for _, d := range a.drives {
+				if v, ok := a.online[d.ID]; ok && v.MountPoint == e.Volume.MountPoint {
+					a.connectedAt[d.ID] = time.Now()
+					d, v, ch := d, v, a.events
+					go func() {
+						if r, checked := diskcheck.OnConnect(a.store, d, v); checked {
+							ch <- scanEvent{health: diskcheck.Icon(r.Level) + " " + d.Label + " health: " + r.Summary + "  (drive-atlas health history " + d.Label + ")"}
+						}
+					}()
+				}
+			}
 			// Bring the catalog of a known drive up to date in the background.
 			for _, d := range a.drives {
 				if v, ok := a.online[d.ID]; ok && v.MountPoint == e.Volume.MountPoint &&
@@ -290,6 +309,14 @@ func (a *app) pollDrives() {
 			}
 		} else {
 			msgs = append(msgs, "⏏ disconnected: "+name+" (still browsable offline)")
+			for _, d := range a.drives {
+				if since, ok := a.connectedAt[d.ID]; ok {
+					if _, still := a.online[d.ID]; !still {
+						delete(a.connectedAt, d.ID)
+						go diskcheck.OnDisconnect(a.store, d.ID, since)
+					}
+				}
+			}
 		}
 	}
 	a.copies = nil

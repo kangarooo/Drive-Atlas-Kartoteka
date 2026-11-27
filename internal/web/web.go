@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/diskcheck"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/dupes"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/media"
@@ -66,8 +67,12 @@ type server struct {
 	scanning   *scanState
 	lastPing   time.Time
 	seenWindow bool
-	prevOnline map[string]bool // for noticing drives being plugged in
-	queue      []string        // drives waiting for an automatic sync
+	prevOnline map[string]bool             // for noticing drives being plugged in
+	queue      []string                    // drives waiting for an automatic sync
+	health     map[string]diskcheck.Report // latest check of each drive
+	checking   map[string]bool
+	connected  map[string]time.Time // when each drive was plugged in
+	speed      map[string]*speedRun
 }
 
 type view struct {
@@ -256,6 +261,9 @@ func (s *server) routes() http.Handler {
 		"POST /api/scan":                      s.handleScan,
 		"POST /api/add":                       s.handleAdd,
 		"POST /api/drive":                     s.handleDriveEdit,
+		"GET /api/drive/health":               s.handleDriveHealth,
+		"POST /api/drive/health/check":        s.handleDriveCheck,
+		"POST /api/drive/speedtest":           s.handleSpeedTest,
 		"POST /api/refresh":                   s.handleRefresh,
 		"GET /api/favorites":                  s.handleFavorites,
 		"POST /api/favorite":                  s.handleFavorite,
@@ -399,10 +407,37 @@ func (s *server) refresh(force bool) {
 		if s.prevOnline[id] || first {
 			continue
 		}
+		if !first {
+			s.startCheckLocked(id, online[id], true)
+		}
 		s.enqueueLocked(id) // plugged in again: bring its catalog up to date
 		go s.syncPending()  // and write ratings made while it was away
 		if d, ok := s.store.Drive(id); ok {
 			go plugins.Fire(s.store.Home, s.opt.Version, "drive-connected", map[string]any{"drive": d.ID, "label": d.Label, "mount": online[id].MountPoint})
+		}
+	}
+	if s.connected == nil {
+		s.connected = map[string]time.Time{}
+	}
+	for id := range now {
+		if _, ok := s.connected[id]; !ok {
+			s.connected[id] = time.Now()
+		}
+	}
+	for id := range s.prevOnline {
+		if !now[id] {
+			since := s.connected[id]
+			delete(s.connected, id)
+			go diskcheck.OnDisconnect(s.store, id, since)
+		}
+	}
+	if first {
+		// Check drives that were already connected when the app started,
+		// unless they were checked in the last day.
+		for id, v := range online {
+			if r, ok := s.latestHealthLocked(id); !ok || time.Since(r.Time) > 24*time.Hour {
+				s.startCheckLocked(id, v, false)
+			}
 		}
 	}
 	s.prevOnline = now
@@ -566,27 +601,35 @@ func (s *server) handlePing(w http.ResponseWriter, r *http.Request) {
 }
 
 type driveJSON struct {
-	ID         string    `json:"id"`
-	Label      string    `json:"label"`
-	Location   string    `json:"location"`
-	Notes      string    `json:"notes"`
-	Role       string    `json:"role"`
-	Online     bool      `json:"online"`
-	Mount      string    `json:"mount"`
-	FileCount  int       `json:"fileCount"`
-	TotalBytes uint64    `json:"totalBytes"`
-	Capacity   uint64    `json:"capacity"`
-	Free       uint64    `json:"free"`
-	FSType     string    `json:"fsType"`
-	LastSeen   time.Time `json:"lastSeen"`
-	LastScan   time.Time `json:"lastScan"`
-	HasMarker  bool      `json:"hasMarker"`
-	ScanRoot   string    `json:"scanRoot"`
-	Folder     string    `json:"folder,omitempty"` // a folder on this computer, not a drive
-	HasCover   bool      `json:"hasCover"`
-	ThumbMode  string    `json:"thumbMode"`
-	AutoSync   bool      `json:"autoSync"`
-	Favorites  int       `json:"favorites"`
+	ID         string      `json:"id"`
+	Label      string      `json:"label"`
+	Location   string      `json:"location"`
+	Notes      string      `json:"notes"`
+	Role       string      `json:"role"`
+	Online     bool        `json:"online"`
+	Mount      string      `json:"mount"`
+	FileCount  int         `json:"fileCount"`
+	TotalBytes uint64      `json:"totalBytes"`
+	Capacity   uint64      `json:"capacity"`
+	Free       uint64      `json:"free"`
+	FSType     string      `json:"fsType"`
+	LastSeen   time.Time   `json:"lastSeen"`
+	LastScan   time.Time   `json:"lastScan"`
+	HasMarker  bool        `json:"hasMarker"`
+	ScanRoot   string      `json:"scanRoot"`
+	Folder     string      `json:"folder,omitempty"` // a folder on this computer, not a drive
+	HasCover   bool        `json:"hasCover"`
+	ThumbMode  string      `json:"thumbMode"`
+	AutoSync   bool        `json:"autoSync"`
+	Favorites  int         `json:"favorites"`
+	Health     *healthJSON `json:"health,omitempty"`
+}
+
+type healthJSON struct {
+	Level    string    `json:"level"`
+	Summary  string    `json:"summary"`
+	Time     time.Time `json:"time"`
+	Checking bool      `json:"checking,omitempty"`
 }
 
 type volumeJSON struct {
@@ -637,6 +680,11 @@ func (s *server) handleDrives(w http.ResponseWriter, r *http.Request) {
 			ScanRoot: d.ScanRoot, Folder: d.Folder, HasCover: catalog.HasThumb(s.store.FolderCoverPath(d.ID, "")),
 			ThumbMode: d.ThumbMode, AutoSync: !d.NoAutoSync, Favorites: favCount[d.ID],
 		})
+		s.mu.Lock()
+		if r, ok := s.latestHealthLocked(d.ID); ok || s.checking[d.ID] {
+			out.Drives[len(out.Drives)-1].Health = &healthJSON{Level: r.Level, Summary: r.Summary, Time: r.Time, Checking: s.checking[d.ID]}
+		}
+		s.mu.Unlock()
 		if !on {
 			out.Drives[len(out.Drives)-1].Free = d.FreeBytes
 		}

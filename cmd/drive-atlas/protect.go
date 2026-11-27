@@ -164,6 +164,9 @@ func cmdBackups(st *catalog.Store, args []string) error {
 }
 
 func cmdHealth(st *catalog.Store, args []string) error {
+	if len(args) > 0 && (args[0] == "check" || args[0] == "speed" || args[0] == "history") {
+		return cmdDiskHealth(st, args[0], args[1:])
+	}
 	fs := flag.NewFlagSet("health", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "output JSON")
 	if _, err := parseFlags(fs, args); err != nil {
@@ -187,6 +190,9 @@ func cmdHealth(st *catalog.Store, args []string) error {
 	}
 	if len(ws) == 0 {
 		fmt.Println("No problems found.")
+	}
+	defer fmt.Println(color("\nMore: drive-atlas health check <drive> · health speed <drive> · health history <drive>", "\x1b[90m"))
+	if len(ws) == 0 {
 		return nil
 	}
 	for _, w := range ws {

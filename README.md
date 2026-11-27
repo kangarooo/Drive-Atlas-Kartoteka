@@ -38,7 +38,7 @@ where a file or setting comes from. See [Names](#names-drive-atlas-uses).
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v1.6.0)
+## What it does (v1.7.0)
 
 - **Recognises every drive.** A tiny hidden `.drive-atlas-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -360,6 +360,43 @@ search. The preview panel shows what a photo shows.
 | **Reading sidecars** | Scans read ratings, labels and keywords from existing sidecars. Search: `rating>=3`, `stars:5`, `rejected`, `-rejected`, `label:green` |
 | **Lightroom catalogs** | `drive-atlas lightroom` reads every `.lrcat` on the connected drives (a small built-in SQLite reader, including the recent changes in the `-wal` file; the catalog is only read) and remembers which folders it manages – also for catalogs made on a Mac, whose `/Volumes/<drive>` paths are matched to your drives. A plan that would move those folders outside Lightroom stops with an explanation; `drive-atlas apply --force` (or *Apply anyway*) does it regardless |
 | **Folder stores** | `drive-atlas folder-store write <drive>:<folder> [-r]` puts a hidden `.drive-atlas.json` in each folder with the ratings, labels and photo words of its files. It travels with the folder – moved, renamed, copied to another drive – and scans read it. Files changed or deleted by another program since are reported |
+
+## Drive health (v1.7)
+
+Every time a catalogued drive is plugged in (window app, terminal UI or `drive-atlas watch`), Drive Atlas checks it
+in a few seconds and keeps the result in the drive's history:
+
+| Check | What it looks at |
+|---|---|
+| **SMART** – what the disk says about itself | pass/fail, bad sectors (replaced, pending, unreadable – and whether they **grew since last time**), transfer (cable) errors, temperature, running hours and age, SSD wear and spare, TB written, unplugged without ejecting. Read with `smartctl` (tries the usual USB bridges), else UDisks (Linux, as GNOME Disks), the Windows storage counters or `diskutil` (macOS) |
+| Connection | USB 2 / USB 3 / USB4 link speed and whether it is a spinning disk or an SSD (Linux) – "USB 2: a USB 3 port could be 10× faster" |
+| Mounted | read-only usually means the system found errors (NTFS not ejected on Windows → `chkdsk /f`); Windows: the file system's *dirty* flag |
+| System error log | read/write errors and USB resets for that disk in the last 7 days (Linux journal) |
+| Write test | 1 MB written, read back and compared, then deleted |
+| Catalogued files | a random sample of 200 files is looked for; up to 5 with the same size and date are checked byte by byte against the catalog's checksum – **silent damage (bit rot)** shows up here |
+| Free space, size, file system | nearly full, a different size than catalogued (another partition?), FAT32/exFAT advice |
+| Speed over time | the last speed test compared with the first |
+
+**Speed test** – the *Health* button on a drive card (or `drive-atlas health speed <drive> --size 1024`) writes a
+64 MB–4 GB file, reads it back and does random 4 KB reads for 3 seconds, **bypassing the system's cache**
+(O_DIRECT on Linux, F_NOCACHE on macOS, unbuffered on Windows), then deletes it: write MB/s, read MB/s and small
+reads per second.
+
+**History** – `<catalog>/health/<drive id>.jsonl`: every connection (where, on which computer, free space),
+disconnection (how long it was connected), check (with the SMART values) and speed test. The Health window shows
+it with read-speed and temperature curves; `drive-atlas health history <drive>` prints it.
+
+| Command | |
+|---|---|
+| `drive-atlas health` | all drives: full, failing or long unplugged |
+| `drive-atlas health check <drive>` | check a connected drive now |
+| `drive-atlas health speed <drive> [--size 256]` | read/write speed test |
+| `drive-atlas health history <drive>` | its history |
+
+For the full SMART report install smartmontools (`sudo apt install smartmontools`, `brew install smartmontools`,
+or smartmontools.org on Windows). On Linux `smartctl` needs administrator rights for most disks – without them
+Drive Atlas uses UDisks, which works for most internal and many USB disks. Many cheap USB cases and memory
+cards don't pass SMART on at all.
 
 ## Moving to a new system (v1.2)
 

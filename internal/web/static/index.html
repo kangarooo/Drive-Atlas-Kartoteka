@@ -202,6 +202,13 @@ details.redet ul { margin: 6px 0; padding-left: 20px; } details.redet li { margi
 .tag.ok { background: var(--accent-soft); color: var(--accent); }
 .tag.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 .tag.warn { color: var(--warn); max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+dialog.wide { width: min(860px, 94vw); max-height: 90vh; overflow: auto; }
+.hl { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line, var(--hover)); }
+.hl .i { width: 1.4em; text-align: center; font-weight: 700; }
+.hl .n { width: 190px; flex: none; color: var(--muted); }
+.lv-ok { color: var(--accent); } .lv-warn { color: var(--warn); } .lv-bad { color: var(--danger); } .lv-info, .lv-skip { color: var(--muted); }
+.dhealth { cursor: pointer; } .dhealth:hover { text-decoration: underline; }
+.spark { vertical-align: middle; }
 .strip { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 .strip figure { margin: 0; width: 180px; cursor: pointer; }
 .strip img { width: 180px; height: 130px; object-fit: cover; border-radius: 8px; background: var(--hover); display: block; }
@@ -275,6 +282,9 @@ dialog.wide { width: min(1000px, 96vw); }
   </form>
 </dialog>
 
+<dialog id="dlgHealth" class="wide"><div id="healthBox"></div>
+  <form method="dialog"><div class="row"><button value="close">Close</button></div></form>
+</dialog>
 <dialog id="dlgEdit">
   <form method="dialog" class="form">
     <h3>Drive details</h3>
@@ -757,10 +767,12 @@ function renderOverview() {
       used !== null ? el("div", {}, el("div", { class: "capbar" + (used > 0.92 ? " full" : "") }, el("i", { style: "width:" + Math.round(used * 100) + "%" })),
         el("div", { class: "l", style: "margin-top:4px" }, `${size(d.free)} free of ${size(d.capacity)}${d.online ? "" : " (when last seen)"}`)) : null,
       el("div", { class: "l" }, sc ? "🔄 Syncing now…" : "Last sync " + ago(d.lastScan) + (d.autoSync ? " · syncs when plugged in" : " · manual sync")),
+      d.folder ? null : healthLine(d),
       el("div", { class: "btns" },
         el("button", { class: "primary", onclick: () => { S.mode = "browse"; setTab(); clearSearch(); openDir(d.id, ""); } }, "Browse"),
         d.online ? el("button", { disabled: sc, onclick: () => rescan(d) }, "Sync now") : null,
         el("button", { onclick: () => editDialog(d) }, "Details"),
+        d.folder ? "" : el("button", { onclick: () => healthDialog(d) }, "Health"),
         d.folder ? "" : el("button", { title: "Print a label with a QR code to stick on the drive", onclick: () => printLabels(d.id) }, "Label")));
     grid.append(card);
   }
@@ -820,6 +832,90 @@ function addDialog(v) {
   };
   dlg.returnValue = ""; dlg.showModal();
 }
+// ---------- drive health ----------
+const lvIcon = { ok: "✓", info: "·", warn: "!", bad: "✗", skip: "–" };
+const lvWord = { ok: "Healthy", info: "Healthy", warn: "Needs attention", bad: "Problem", skip: "Not checked" };
+function healthLine(d) {
+  const h = d.health;
+  if (!h) return el("div", { class: "l dhealth", onclick: () => healthDialog(d) }, d.online ? "Health: not checked yet – click to check" : "Health: checked when connected");
+  if (h.checking) return el("div", { class: "l" }, "🩺 Checking health…");
+  return el("div", { class: "l dhealth lv-" + h.level, title: h.summary, onclick: () => healthDialog(d) },
+    `${lvIcon[h.level] || ""} ${lvWord[h.level] || h.level} · checked ${ago(h.time)}` + (h.level === "warn" || h.level === "bad" ? " – " + h.summary : ""));
+}
+function spark(vals, w = 120, hgt = 24) {
+  const v = vals.filter(x => x > 0); if (v.length < 2) return "";
+  const max = Math.max(...v), min = Math.min(...v), sx = w / (v.length - 1), sy = max === min ? 0 : (hgt - 4) / (max - min);
+  const svg = document.createElementNS(svgNS, "svg"); svg.setAttribute("width", w); svg.setAttribute("height", hgt); svg.setAttribute("class", "spark");
+  const pl = document.createElementNS(svgNS, "polyline");
+  pl.setAttribute("points", v.map((x, i) => `${(i * sx).toFixed(1)},${(hgt - 2 - (x - min) * sy).toFixed(1)}`).join(" "));
+  pl.setAttribute("fill", "none"); pl.setAttribute("stroke", "currentColor"); pl.setAttribute("stroke-width", "1.5");
+  svg.append(pl); return svg;
+}
+let healthTimer = null;
+async function healthDialog(d) {
+  const dlg = $("#dlgHealth");
+  S.hd = { id: d.id, size: S.hd && S.hd.size || 256 };
+  dlg.onclose = () => { clearTimeout(healthTimer); S.hd = null; loadDrives(); };
+  if (!dlg.open) dlg.showModal();
+  $("#healthBox").replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  await drawHealth();
+}
+async function drawHealth() {
+  clearTimeout(healthTimer);
+  const H = S.hd; if (!H) return;
+  let r; try { r = await api("/api/drive/health?" + qp({ d: H.id })); } catch (e) { $("#healthBox").replaceChildren(el("div", { class: "note warn" }, e.message)); return; }
+  if (!S.hd) return;
+  const rep = r.report, sm = rep && rep.smart, sp = r.speed, st = r.stats || {};
+  const row = (lv, name, text) => el("div", { class: "hl" }, el("span", { class: "i lv-" + lv }, lvIcon[lv] || ""), el("span", { class: "n" }, name), el("span", {}, text));
+  const kv = [];
+  if (sm) {
+    const add = (k, v) => { if (v !== undefined && v !== null && v !== "" && v !== 0) kv.push([k, v]); };
+    add("Disk", [sm.model, sm.serial && "serial " + sm.serial, sm.firmware && "firmware " + sm.firmware].filter(Boolean).join(" · "));
+    add("Type", sm.ssd === undefined ? "" : (sm.ssd ? "SSD / flash" : "spinning hard drive") + (sm.protocol ? " · " + sm.protocol : ""));
+    add("Temperature", sm.tempC ? sm.tempC + " °C" : "");
+    add("Running time", sm.powerOnHours ? int(sm.powerOnHours) + " hours (" + (sm.powerOnHours / 8760).toFixed(1) + " years)" : "");
+    add("Switched on", sm.powerCycles ? int(sm.powerCycles) + " times" : "");
+    add("Replaced / pending / unreadable sectors", (sm.reallocated || sm.pending || sm.uncorrectable) ? `${sm.reallocated || 0} / ${sm.pending || 0} / ${sm.uncorrectable || 0}` : "");
+    add("Transfer (cable) errors", sm.crcErrors);
+    add("SSD life used", sm.wearPercent ? sm.wearPercent + "%" : "");
+    add("Spare left", sm.sparePercent !== undefined ? sm.sparePercent + "%" : "");
+    add("Written in total", sm.writtenTB ? sm.writtenTB.toFixed(1) + " TB" : "");
+    add("Unplugged without ejecting", sm.unsafeShutdowns);
+    add("Read with", sm.source);
+  }
+  const sizes = [64, 256, 1024, 4096];
+  const sizeSel = el("select", { onchange: e => { H.size = +e.target.value; } }, sizes.map(n => el("option", { value: n }, n >= 1024 ? n / 1024 + " GB" : n + " MB")));
+  sizeSel.value = H.size;
+  const hist = r.history || [];
+  const speeds = hist.filter(x => x.event === "speed").reverse(), temps = hist.filter(x => x.smart && x.smart.tempC).reverse();
+  const evText = x => x.event === "connect" ? `🔌 connected at ${x.mount}${x.host ? " on " + x.host : ""}${x.free ? " · " + size(x.free) + " free" : ""}` :
+    x.event === "disconnect" ? `⏏ disconnected${x.minutes ? " after " + (x.minutes < 1 ? "less than a minute" : x.minutes < 90 ? Math.round(x.minutes) + " min" : (x.minutes / 60).toFixed(1) + " h") : ""}` :
+    x.event === "speed" ? `⏱ write ${x.speed.writeMBs.toFixed(0)} MB/s · read ${x.speed.readMBs.toFixed(0)} MB/s · ${Math.round(x.speed.randomIOPS || 0)} small reads/s (${x.speed.sizeMB} MB)` :
+    `${lvIcon[x.level] || ""} check: ${x.summary}` + (x.smart ? [x.smart.tempC && ` · ${x.smart.tempC} °C`, (x.smart.reallocated || x.smart.pending) && ` · ${(x.smart.reallocated || 0) + (x.smart.pending || 0)} bad sectors`, x.smart.wearPercent && ` · ${x.smart.wearPercent}% worn`].filter(Boolean).join("") : "");
+  $("#healthBox").replaceChildren(
+    el("h3", {}, "🩺 " + r.drive.label),
+    rep ? el("div", { class: "note" + (rep.level === "warn" || rep.level === "bad" ? " warn" : "") }, `${lvIcon[rep.level]} ${lvWord[rep.level] || rep.level}: ${rep.summary} · checked ${ago(rep.time)}`) :
+      el("div", { class: "note" }, r.online ? "Not checked yet." : "Not checked yet – it is checked automatically each time it is connected."),
+    el("div", { class: "btns" },
+      r.online ? el("button", { class: "primary", disabled: r.checking || H.busy, onclick: async () => { H.busy = true; drawHealthBusy("Checking…"); try { await api("/api/drive/health/check", { d: H.id }); } catch (e) { toast("⚠ " + e.message); } H.busy = false; drawHealth(); } }, r.checking || H.busy ? "Checking…" : "Check now") : el("span", { class: "hint" }, "Connect the drive to check it or test its speed.")),
+    rep ? el("div", {}, rep.items.map(it => row(it.level, it.name, it.text))) : "",
+    kv.length ? el("details", { class: "redet", open: true }, el("summary", {}, "What the disk says about itself (SMART)"), el("table", { class: "list" }, el("tbody", {}, kv.map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {}, String(v))))))) : "",
+    !r.smartctl ? el("div", { class: "hint" }, "Tip: install smartmontools (smartctl) for the full SMART report – on Linux: sudo apt install smartmontools; macOS: brew install smartmontools; Windows: smartmontools.org. Many USB cases and memory cards don't pass SMART on.") : "",
+    el("h4", {}, "Read and write speed"),
+    el("div", { class: "hint" }, "Writes a temporary file, reads it back and does small random reads for 3 seconds, bypassing the system's cache, then deletes the file. A larger test is more exact; on a hard drive 1 GB takes about 10 seconds."),
+    r.online ? el("div", { class: "btns" }, sizeSel, el("button", { disabled: sp && sp.running, onclick: async () => { try { await api("/api/drive/speedtest", { d: H.id, sizeMB: H.size }); drawHealth(); } catch (e) { toast("⚠ " + e.message); } } }, sp && sp.running ? "Testing…" : "Test speed")) : "",
+    sp && sp.running ? el("div", {}, el("div", { class: "hint" }, ({ write: "Writing…", read: "Reading…", random: "Small random reads…", done: "Done" })[sp.phase] || sp.phase),
+      el("span", { class: "progress" }, el("i", { style: "width:" + Math.round((sp.done || 0) * 100) + "%" }))) : "",
+    sp && sp.error ? el("div", { class: "note warn" }, sp.error) : "",
+    sp && sp.verdict ? el("div", {}, row(sp.verdict.level, "Result", sp.verdict.text), sp.result.note ? el("div", { class: "hint" }, sp.result.note) : "") : "",
+    speeds.length > 1 ? el("div", { class: "hint" }, "Read speed over time ", spark(speeds.map(x => x.speed.readMBs)), ` ${speeds[0].speed.readMBs.toFixed(0)} → ${speeds[speeds.length - 1].speed.readMBs.toFixed(0)} MB/s`) : "",
+    temps.length > 1 ? el("div", { class: "hint" }, "Temperature over time ", spark(temps.map(x => x.smart.tempC)), ` ${temps[temps.length - 1].smart.tempC} °C now`) : "",
+    el("h4", {}, "History"),
+    hist.length ? el("div", { class: "hint" }, `Since ${new Date(st.first).toLocaleDateString()}: connected ${st.connections} time${st.connections === 1 ? "" : "s"}${st.hours >= 1 ? " (" + Math.round(st.hours) + " hours)" : ""}, ${st.checks} checks, ${st.speedTests} speed tests` + ((st.hosts || []).length ? " · on " + st.hosts.join(", ") : "")) : el("div", { class: "hint" }, "Starts the next time the drive is connected."),
+    hist.length ? el("table", { class: "list" }, el("tbody", {}, hist.slice(0, 200).map(x => el("tr", {}, el("td", { style: "white-space:nowrap" }, new Date(x.t).toLocaleString()), el("td", {}, evText(x)))))) : "");
+  if ((sp && sp.running) || r.checking) healthTimer = setTimeout(drawHealth, 800);
+}
+function drawHealthBusy(text) { const b = $("#healthBox .btns button.primary"); if (b) { b.disabled = true; b.textContent = text; } }
 function editDialog(d) {
   $("#edThumbs").value = d.thumbMode || "cover"; $("#edAuto").checked = d.autoSync;
   $("#edLabel").value = d.label; $("#edLoc").value = d.location || ""; $("#edRole").value = d.role || ""; $("#edNotes").value = d.notes || "";

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/diskcheck"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/dupes"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/format"
@@ -81,6 +82,7 @@ Protect:
                                     copy a memory card to two drives, checked with SHA-256
   drive-atlas backups               folders of photos that exist on only one drive
   drive-atlas health                full, failing (SMART) or long-unplugged drives
+  drive-atlas health check|speed|history <drive>   check a drive now, test its read/write speed, see its history
   drive-atlas reinstall check [--all]  what to save before reinstalling: your files, app data, browser
                                     profiles, dotfiles – and what not to save
   drive-atlas reinstall backup --to <drive>:<folder> [--format folder|tar|tar.gz|tar.zst|tar.bz2|encrypted]
@@ -1042,6 +1044,7 @@ func cmdWatch(st *catalog.Store, args []string) error {
 		return err
 	}
 	fmt.Println("Watching for drives… (Ctrl+C to stop)")
+	connectedAt := map[string]time.Time{}
 	for {
 		time.Sleep(2 * time.Second)
 		evs, _, err := w.Poll()
@@ -1071,6 +1074,14 @@ func cmdWatch(st *catalog.Store, args []string) error {
 					extra = "  (new – add with: drive-atlas add " + e.Volume.MountPoint + ")"
 				}
 				fmt.Printf("%s  🔌 connected     %s at %s%s\n", ts, name, e.Volume.MountPoint, extra)
+				for id, v := range online {
+					if d, ok := st.Drive(id); ok && v.MountPoint == e.Volume.MountPoint {
+						connectedAt[d.ID] = time.Now()
+						if r, checked := diskcheck.OnConnect(st, d, v); checked {
+							fmt.Printf("           %s health: %s\n", levelIcon(r.Level), r.Summary)
+						}
+					}
+				}
 				if known && *sync {
 					for id, v := range online {
 						d, ok := st.Drive(id)
@@ -1083,6 +1094,8 @@ func cmdWatch(st *catalog.Store, args []string) error {
 				for _, d := range st.Drives() {
 					if d.LastMount == e.Volume.MountPoint {
 						name = d.Label
+						diskcheck.OnDisconnect(st, d.ID, connectedAt[d.ID])
+						delete(connectedAt, d.ID)
 					}
 				}
 				fmt.Printf("%s  ⏏  disconnected  %s (still searchable offline)\n", ts, name)
