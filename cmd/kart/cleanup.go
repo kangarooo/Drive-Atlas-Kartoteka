@@ -15,6 +15,7 @@ import (
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/diff"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/format"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/lrcat"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/similar"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/term"
@@ -576,16 +577,23 @@ func cmdPlan(st *catalog.Store, args []string) error {
 func cmdApply(st *catalog.Store, args []string) error {
 	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
 	dry := fs.Bool("dry-run", false, "show what would happen, change nothing")
+	force := fs.Bool("force", false, "apply even if it moves folders a Lightroom catalog manages")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: kart apply <plan id> [--dry-run]")
+		return errors.New("usage: kart apply <plan id> [--dry-run] [--force]")
 	}
 	p, err := ops.Load(st, pos[0])
 	if err != nil {
 		return err
+	}
+	if cs := lrcat.Conflicts(st, p); len(cs) > 0 {
+		fmt.Println(color("Lightroom: "+lrcat.Describe(cs), "\x1b[33m"))
+		if !*force && !*dry {
+			return errors.New("not applied; add --force to apply anyway")
+		}
 	}
 	roots, err := ops.ConnectedRoots(st)
 	if err != nil {

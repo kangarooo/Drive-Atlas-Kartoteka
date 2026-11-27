@@ -42,6 +42,17 @@ header { grid-area: top; display: flex; align-items: center; gap: 16px; padding:
 .searchbox input { width: 100%; padding-left: 34px; height: 36px; }
 .searchbox svg { position: absolute; left: 10px; top: 10px; color: var(--faint); }
 .tabs { display: flex; gap: 4px; flex-shrink: 0; }
+.cull { position: fixed; inset: 0; background: #0d0f13; color: #e8ebf0; z-index: 50; display: grid; grid-template-rows: auto 1fr auto; }
+.cull-top, .cull-bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+.cull-top .grow { flex: 1; } .cull .hint { color: #9aa3b2; }
+.cull button { background: #1f242d; color: #e8ebf0; border-color: #343b47; }
+.cull-img { display: grid; place-items: center; min-height: 0; padding: 8px; }
+.cull-img img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+.cull-img.rej img { opacity: .35; filter: grayscale(1); }
+.stars { font-size: 22px; color: #f5b301; letter-spacing: 2px; }
+.lbl { padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; color: #fff; }
+.lbl-red { background: #d64545; } .lbl-yellow { background: #d9a400; } .lbl-green { background: #2e9e5b; } .lbl-blue { background: #2f6fdb; } .lbl-purple { background: #8a4fd6; }
+.card .ratemark { position: absolute; left: 8px; top: 6px; color: #f5b301; font-size: 13px; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
 @media (max-width: 1320px) { .tabs { gap: 2px; } .tabs button { padding: 6px 8px; font-size: 13px; } header { gap: 10px; } }
 @media (max-width: 1120px) { .brand small { display: none; } }
 .tabs button.active { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
@@ -476,6 +487,7 @@ function renderMain() {
   bar.append(viewToggle());
   if (d && d.online) bar.append(el("button", { onclick: () => rescan(d) }, "Rescan"));
   if (d) bar.append(el("button", { onclick: () => editDialog(d) }, "Details"));
+  if (S.entries.some(e => ["image", "raw"].includes(e.kind))) bar.append(el("button", { class: "primary", title: "Rate photos one by one: 0–5 stars, X reject, 6–9 colour labels", onclick: () => startCull(S.drive, S.entries) }, "Cull"));
   main.append(bar, chips());
   if (!S.entries.length) {
     main.append(el("div", { class: "welcome" }, d && !d.lastScan.startsWith("0001") ? "This folder is empty." :
@@ -494,6 +506,7 @@ function cardThumb(e, driveId) {
   } else box.append(icon(e.dir ? "folder" : e.kind));
   if (e.dir) box.append(el("span", { class: "badge" }, int(e.files) + " files"));
   if (e.fav) box.append(el("span", { class: "favmark", title: "Favorite" }, "★"));
+  if (e.rating) box.append(el("span", { class: "ratemark", title: e.rating === -1 ? "Rejected" : e.rating + " stars" }, e.rating === -1 ? "✕" : "★".repeat(e.rating)));
   return box;
 }
 
@@ -583,7 +596,7 @@ async function renderPreview() {
   const add = (k, v) => { if (v) kv.append(el("dt", {}, k), el("dd", {}, v)); };
   if (e.dir) { add("Contents", `${int(e.files)} files`); add("Size", size(e.size)); }
   else { add("Size", size(e.size)); add("Kind", e.kind); }
-  add("Taken", datetime(e.taken)); add("Camera", e.camera); add("Shows", e.tags); add("Modified", datetime(e.mtime));
+  add("Taken", datetime(e.taken)); add("Camera", e.camera); add("Shows", e.tags); add("Rating", e.rating === -1 ? "rejected" : e.rating ? "★".repeat(e.rating) : ""); add("Label", e.label); add("Modified", datetime(e.mtime));
   add("Folder", parentOf(e.path) || "/");
   pv.append(kv);
   const online = d && d.online;
@@ -1037,7 +1050,11 @@ async function planAct(p, what) {
   if (what === "rm" && !confirm("Remove this plan? Your files are not touched.")) return;
   try {
     const url = { dry: "/api/plan/apply", apply: "/api/plan/apply", undo: "/api/plan/undo", rm: "/api/plan/rm" }[what];
-    const r = await api(url, { id: p.id, dry: what === "dry" });
+    let r = await api(url, { id: p.id, dry: what === "dry" });
+    if (r.lightroom) {
+      if (!confirm("Lightroom\n\n" + r.lightroom + "\n\nApply anyway?")) return;
+      r = await api(url, { id: p.id, force: true });
+    }
     if (what === "rm") toast("Plan removed");
     else {
       const res = r.result;
@@ -1292,6 +1309,73 @@ async function runDesktopIndex() {
   } catch (e) { out.replaceChildren(el("div", { class: "note warn" }, e.message)); }
 }
 
+// ---------- culling ----------
+function startCull(driveId, entries, start) {
+  // RAW+JPEG pairs show once (the JPEG; one sidecar serves both).
+  const photos = entries.filter(e => ["image", "raw"].includes(e.kind));
+  const byBase = new Map();
+  for (const e of photos) {
+    const b = e.path.replace(/\.[^./]+$/, "").toLowerCase();
+    const cur = byBase.get(b);
+    if (!cur || (/\.jpe?g$/i.test(e.path) && !/\.jpe?g$/i.test(cur.path))) byBase.set(b, e);
+  }
+  const list = [...byBase.values()];
+  if (!list.length) return;
+  S.cull = { drive: driveId, list, i: Math.max(0, list.findIndex(e => start && e.path === start.path)), session: new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-web", changes: 0 };
+  const ov = el("div", { id: "cull", class: "cull" });
+  document.body.append(ov);
+  drawCull();
+}
+function drawCull() {
+  const C = S.cull, e = C.list[C.i], ov = $("#cull");
+  const stars = e.rating > 0 ? "★".repeat(e.rating) + "☆".repeat(5 - e.rating) : e.rating === -1 ? "rejected" : "☆☆☆☆☆";
+  const d = driveById(C.drive);
+  ov.replaceChildren(
+    el("div", { class: "cull-top" },
+      el("b", {}, e.name), el("span", { class: "hint" }, `${C.i + 1} / ${C.list.length}` + (d && !d.online ? " · drive unplugged: ratings are saved and written to the sidecars when it's connected" : "")),
+      el("span", { class: "grow" }),
+      C.changes ? el("button", { onclick: cullUndo }, "Undo this session") : "",
+      el("button", { onclick: stopCull }, "Done (Esc)")),
+    el("div", { class: "cull-img" + (e.rating === -1 ? " rej" : "") }, el("img", { src: "/api/preview?" + qp({ d: C.drive, p: e.path, s: 1600 }), alt: "" })),
+    el("div", { class: "cull-bar" },
+      el("span", { class: "stars" }, stars),
+      e.label ? el("span", { class: "lbl lbl-" + e.label.toLowerCase() }, e.label) : "",
+      el("span", { class: "hint" }, "← → move · 1–5 stars · 0 clear · X reject · 6 red · 7 yellow · 8 green · 9 blue · Esc done")));
+  // Preload the next picture.
+  if (C.list[C.i + 1]) new Image().src = "/api/preview?" + qp({ d: C.drive, p: C.list[C.i + 1].path, s: 1600 });
+}
+async function cullSet(change) {
+  const C = S.cull, e = C.list[C.i];
+  try {
+    const r = await api("/api/rate", Object.assign({ d: C.drive, p: e.path, session: C.session }, change));
+    e.rating = r.rating; e.label = r.label; C.changes++;
+    for (const x of S.entries) if (x.path.replace(/\.[^./]+$/, "") === e.path.replace(/\.[^./]+$/, "")) { x.rating = r.rating; x.label = r.label; }
+    drawCull();
+  } catch (err) { toast("⚠ " + err.message); }
+}
+function cullKey(ev) {
+  const C = S.cull, k = ev.key.toLowerCase();
+  const labels = { "6": "Red", "7": "Yellow", "8": "Green", "9": "Blue" };
+  if (k === "escape") return stopCull();
+  if (k === "arrowright" || k === " ") { ev.preventDefault(); if (C.i < C.list.length - 1) { C.i++; drawCull(); } return; }
+  if (k === "arrowleft") { ev.preventDefault(); if (C.i > 0) { C.i--; drawCull(); } return; }
+  if (k >= "0" && k <= "5" && k.length === 1) { cullSet({ rating: +k }).then(() => { if (k !== "0" && C.i < C.list.length - 1) { C.i++; drawCull(); } }); return; }
+  if (k === "x") { cullSet({ rating: -1 }).then(() => { if (C.i < C.list.length - 1) { C.i++; drawCull(); } }); return; }
+  if (k === "u") return cullSet({ rating: 0 });
+  if (labels[k]) { const cur = C.list[C.i].label; cullSet({ label: cur === labels[k] ? "" : labels[k] }); }
+}
+async function cullUndo() {
+  const C = S.cull;
+  if (!confirm("Undo every rating and label of this session?")) return;
+  try { const r = await api("/api/cull/undo", { session: C.session }); toast(`${r.undone} changes undone`); C.changes = 0; stopCull(); }
+  catch (e) { toast("⚠ " + e.message); }
+}
+function stopCull() {
+  const C = S.cull; S.cull = null; $("#cull") && $("#cull").remove();
+  if (C && C.changes) toast(`${C.changes} ratings saved` + (driveById(C.drive) && driveById(C.drive).online ? " in the XMP sidecars" : " – written to the sidecars when the drive is connected"));
+  if (S.drive) openDir(S.drive, S.dir, true);
+}
+
 // ---------- tabs ----------
 function setTab() {
   $("#tabDrives").classList.toggle("active", S.mode === "drives");
@@ -1314,6 +1398,7 @@ $("#tabHelp").onclick = () => { S.mode = "help"; setTab(); renderMain(); };
 
 document.addEventListener("keydown", ev => {
   if (ev.target.matches("input, textarea, select") || document.querySelector("dialog[open]")) return;
+  if (S.cull) return cullKey(ev);
   if (ev.key === "/") { ev.preventDefault(); $("#q").focus(); }
   if (ev.key === "Backspace" && S.drive && S.dir && !S.hits && S.mode === "browse") openDir(S.drive, parentOf(S.dir));
   if (ev.key === "Enter" && S.sel) activate(S.sel, S.sel.driveId);

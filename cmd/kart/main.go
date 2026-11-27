@@ -86,6 +86,13 @@ Understand (on this computer only):
   kart words                   the photo words in the catalog
   kart index-desktop           pages for Spotlight / Windows Search / KDE / GNOME search
 
+Work with other apps:
+  kart rate <drive>:<photo> <0-5|x> [--label green]   stars, reject, colour label → XMP sidecar
+  kart cull sync|sessions|undo [session]   write ratings made offline; undo a session
+  kart lightroom               Lightroom catalogs and the folders they manage (plans won't break them)
+  kart folder-store write <drive>:<folder> [-r]   metadata that travels with the folder
+  search: rating>=3  stars:5  rejected  -rejected  label:green
+
   kart plans · kart plan <id> · kart plan rm <id>
   kart apply <id> [--dry-run]  carry out a plan (steps on unplugged drives wait)
   kart undo <id>               undo a plan
@@ -233,6 +240,14 @@ func run(args []string) error {
 		return cmdWords(st, rest)
 	case "index-desktop":
 		return cmdIndexDesktop(st, rest)
+	case "rate":
+		return cmdRate(st, rest)
+	case "cull":
+		return cmdCull(st, rest)
+	case "lightroom", "lr":
+		return cmdLightroom(st, rest)
+	case "folder-store":
+		return cmdFolderStore(st, rest)
 	}
 	return fmt.Errorf("unknown command %q – run `kart help`", cmd)
 }
@@ -517,6 +532,15 @@ func doScan(st *catalog.Store, d catalog.Drive, vol drives.Volume, sub string, o
 	}
 	fmt.Printf("✔ %s: %s files, %s folders, %s, %d previews in %s\n", d.Label, format.Int(res.Files),
 		format.Int(res.Dirs), format.Size(res.Bytes), res.Thumbs, res.Duration.Round(10*time.Millisecond))
+	if len(res.Changed) > 0 {
+		fmt.Printf("  %d files changed since their folder store was written (another program?), e.g.:\n", len(res.Changed))
+		for i, c := range res.Changed {
+			if i >= 5 {
+				break
+			}
+			fmt.Printf("    %s: %s\n", c.Path, c.Reason)
+		}
+	}
 	if res.Errors > 0 {
 		fmt.Printf("  %d items could not be read, e.g.:\n", res.Errors)
 		for _, e := range res.FirstErrors {

@@ -73,6 +73,11 @@ type Entry struct {
 	Thumb     bool   `json:"th,omitempty"` // a thumbnail exists for this entry
 	PHash     string `json:"ph,omitempty"` // visual fingerprint of a photo (16 hex digits), for near-duplicates
 	Tags      string `json:"tg,omitempty"` // what the picture shows, space-separated English words ("sunset sea dog")
+	Rating    int    `json:"rt,omitempty"` // 1–5 stars, -1 rejected (from or for the XMP sidecar)
+	Label     string `json:"lb,omitempty"` // colour label: Red, Yellow, Green, Blue, Purple
+	// XMPPending: rated while the drive was unplugged; the sidecar is written
+	// when it is connected again.
+	XMPPending bool `json:"xp,omitempty"`
 }
 
 // Name returns the last path element.

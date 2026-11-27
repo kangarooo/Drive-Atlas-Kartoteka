@@ -17,6 +17,7 @@ package query
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -42,14 +43,21 @@ type Query struct {
 	DirsOnly bool
 	FileOnly bool
 	Tags     []string // what the picture shows: tag:dog, what:sunset
+	MinStars int      // rating>=N (1–5)
+	MaxStars int      // rating<=N
+	Rejected int      // 1 only rejected, -1 hide rejected
+	Label    string   // colour label
 }
 
 // Empty reports whether the query has no conditions at all.
 func (q Query) Empty() bool {
 	return len(q.Terms) == 0 && len(q.Not) == 0 && len(q.Exts) == 0 && len(q.Types) == 0 &&
 		q.Drive == "" && q.Online == 0 && q.MinSize == 0 && q.MaxSize == 0 &&
-		q.After.IsZero() && q.Before.IsZero() && q.Camera == "" && !q.DirsOnly && !q.FileOnly && len(q.Tags) == 0
+		q.After.IsZero() && q.Before.IsZero() && q.Camera == "" && !q.DirsOnly && !q.FileOnly && len(q.Tags) == 0 &&
+		q.MinStars == 0 && q.MaxStars == 0 && q.Rejected == 0 && q.Label == ""
 }
+
+var ratingRe = regexp.MustCompile(`^(rating|stars)(:|>=|<=|>|<|=)\d$`)
 
 // Parse parses a query string.
 func Parse(s string) (Query, error) {
@@ -66,6 +74,46 @@ func Parse(s string) (Query, error) {
 			q.DirsOnly = true
 		case low == "file" || low == "files":
 			q.FileOnly = true
+		case low == "rejected" || low == "reject":
+			q.Rejected = 1
+		case low == "-rejected":
+			q.Rejected = -1
+		case ratingRe.MatchString(low):
+			v := strings.TrimLeft(strings.TrimPrefix(strings.TrimPrefix(low, "rating"), "stars"), ":")
+			op := ""
+			for _, o := range []string{">=", "<=", ">", "<", "="} {
+				if strings.HasPrefix(v, o) {
+					op, v = o, v[len(o):]
+					break
+				}
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 || n > 5 {
+				return q, fmt.Errorf("rating: use rating>=3, rating:5 or stars<=2 (0–5)")
+			}
+			switch op {
+			case ">=":
+				q.MinStars = n
+			case ">":
+				q.MinStars = n + 1
+			case "<=":
+				q.MaxStars = n
+				if n == 0 {
+					q.MaxStars = -2 // unrated only
+				}
+			case "<":
+				q.MaxStars = n - 1
+				if n-1 <= 0 {
+					q.MaxStars = -2
+				}
+			default:
+				q.MinStars, q.MaxStars = n, n
+				if n == 0 {
+					q.MinStars, q.MaxStars = 0, -2
+				}
+			}
+		case hasKey && (key == "label" || key == "color" || key == "colour"):
+			q.Label = val
 		case strings.HasPrefix(low, "size>") || strings.HasPrefix(low, "size>="):
 			n, err := ParseSize(strings.TrimLeft(low[4:], ">="))
 			if err != nil {
@@ -239,6 +287,18 @@ func (q Query) MatchEntry(e catalog.Entry) bool {
 		if !hasTag(e.Tags, t) {
 			return false
 		}
+	}
+	if q.Rejected == 1 && e.Rating != -1 || q.Rejected == -1 && e.Rating == -1 {
+		return false
+	}
+	if q.MinStars > 0 && e.Rating < q.MinStars {
+		return false
+	}
+	if q.MaxStars == -2 && e.Rating > 0 || q.MaxStars > 0 && e.Rating > q.MaxStars {
+		return false
+	}
+	if q.Label != "" && !strings.EqualFold(e.Label, q.Label) {
+		return false
 	}
 	if len(q.Exts) > 0 && !q.Exts[e.Ext()] {
 		return false

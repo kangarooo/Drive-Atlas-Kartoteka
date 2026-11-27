@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/cull"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/dupes"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/folderstore"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/media"
 )
 
@@ -63,6 +65,7 @@ type Result struct {
 	FirstErrors []string
 	Duration    time.Duration
 	Root        string
+	Changed     []folderstore.Conflict // files changed by another program since their folder store was written
 }
 
 // Names that are never catalogued (OS bookkeeping, trash, our own marker).
@@ -197,6 +200,9 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 		if pe, ok := prev[rel]; ok && pe.Size == e.Size && pe.ModTime == e.ModTime {
 			e.QuickHash, e.Hash, e.Taken, e.Camera, e.Thumb, e.PHash, e.Tags = pe.QuickHash, pe.Hash, pe.Taken, pe.Camera, pe.Thumb, pe.PHash, pe.Tags
 		}
+		if pe, ok := prev[rel]; ok && pe.XMPPending {
+			e.Rating, e.Label, e.XMPPending = pe.Rating, pe.Label, true // not written to the sidecar yet
+		}
 		if (opt.Hash == "quick" || opt.Hash == "full") && e.QuickHash == "" && e.Size > 0 {
 			if h, err := dupes.QuickHash(p, e.Size); err == nil {
 				e.QuickHash = h
@@ -236,6 +242,10 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 	if walkErr != nil {
 		return res, walkErr
 	}
+	// Ratings, labels and keywords from XMP sidecars (Lightroom & co) and
+	// from folder stores that travelled with their folders.
+	cull.ReadSidecars(root, entries)
+	res.Changed = folderstore.Import(root, entries)
 
 	// Thumbnails.
 	if opt.Thumbs != ThumbsNone {
@@ -248,6 +258,14 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 		res.Thumbs = makeThumbs(store, d.ID, root, entries, photosByDir, opt)
 	}
 
+	// Folder store files were read above; they aren't shown as files.
+	kept := entries[:0]
+	for _, e := range entries {
+		if e.IsDir || e.Name() != folderstore.Name {
+			kept = append(kept, e)
+		}
+	}
+	entries = kept
 	if err := store.SaveEntries(d.ID, entries); err != nil {
 		return res, err
 	}

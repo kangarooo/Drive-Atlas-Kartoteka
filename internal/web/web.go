@@ -284,6 +284,10 @@ func (s *server) routes() http.Handler {
 		"GET /api/understand":                 s.handleUnderstandInfo,
 		"POST /api/understand":                s.handleUnderstand,
 		"POST /api/desktop-index":             s.handleDesktopIndex,
+		"GET /api/preview":                    s.handlePreview,
+		"POST /api/rate":                      s.handleRate,
+		"POST /api/cull/undo":                 s.handleCullUndo,
+		"GET /api/lightroom":                  s.handleLightroom,
 	}
 	for pattern, h := range api {
 		mux.Handle(pattern, s.guard(h))
@@ -391,6 +395,7 @@ func (s *server) refresh(force bool) {
 			continue
 		}
 		s.enqueueLocked(id) // plugged in again: bring its catalog up to date
+		go s.syncPending()  // and write ratings made while it was away
 	}
 	s.prevOnline = now
 	s.mu.Unlock()
@@ -652,6 +657,8 @@ type entryJSON struct {
 	Taken  int64  `json:"taken,omitempty"`
 	Camera string `json:"camera,omitempty"`
 	Tags   string `json:"tags,omitempty"`
+	Rating int    `json:"rating,omitempty"`
+	Label  string `json:"label,omitempty"`
 	Kind   string `json:"kind"`
 	Files  int    `json:"files,omitempty"`
 	Thumb  bool   `json:"thumb"` // a preview can be shown (saved, or can be made now)
@@ -660,7 +667,7 @@ type entryJSON struct {
 
 func (s *server) entryJSON(d catalog.Drive, v *view, e catalog.Entry, online bool) entryJSON {
 	j := entryJSON{Name: e.Name(), Path: e.Path, Dir: e.IsDir, Size: e.Size, MTime: e.ModTime,
-		Taken: e.Taken, Camera: e.Camera, Tags: strings.TrimSpace(strings.ReplaceAll(e.Tags, "~ai", "")), Kind: string(media.KindOf(e.Ext()))}
+		Taken: e.Taken, Camera: e.Camera, Tags: strings.TrimSpace(strings.ReplaceAll(e.Tags, "~ai", "")), Rating: e.Rating, Label: e.Label, Kind: string(media.KindOf(e.Ext()))}
 	if e.IsDir {
 		j.Kind = "folder"
 		if v != nil {

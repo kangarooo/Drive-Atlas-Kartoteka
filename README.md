@@ -31,13 +31,13 @@ Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-**Contents:** [What it does](#what-it-does-v080) ·
+**Contents:** [What it does](#what-it-does-v090) ·
 [Install](#install) · [Quick start](#quick-start) ·
 [Search and filters](#search-and-filters) · [Commands](#commands) ·
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v0.8.0)
+## What it does (v0.9.0)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -332,6 +332,17 @@ panel with the most common words (click one to search) and buttons for
 tagging, describing with the vision model, and updating the computer's own
 search. The preview panel shows what a photo shows.
 
+## Work with other apps (v0.9)
+
+| Feature | How |
+|---|---|
+| **Culling** | Window app: **Browse → Cull** shows one photo at a time. `1`–`5` stars, `X` reject, `0` clear, `6`–`9` red/yellow/green/blue, `←` `→` move, *Undo this session*. RAW+JPEG pairs count as one. Terminal: `kart rate <drive>:<photo> 4 --label green` |
+| **XMP sidecars** | Ratings and labels go into `IMG_0001.xmp` next to the photo (also `IMG_0001.CR2.xmp` when that already exists, darktable-style): Lightroom, Capture One, darktable, digiKam and Bridge read them. Existing sidecars are edited in place, so their develop settings are kept. Photos are never changed |
+| **Rate while unplugged** | Ratings of photos on an unplugged drive are kept in the catalog and written to the sidecars when it is connected (automatically in the window app, or `kart cull sync`). `kart cull sessions` / `kart cull undo` |
+| **Reading sidecars** | Scans read ratings, labels and keywords from existing sidecars. Search: `rating>=3`, `stars:5`, `rejected`, `-rejected`, `label:green` |
+| **Lightroom catalogs** | `kart lightroom` reads every `.lrcat` on the connected drives (a small built-in SQLite reader, including the recent changes in the `-wal` file; the catalog is only read) and remembers which folders it manages – also for catalogs made on a Mac, whose `/Volumes/<drive>` paths are matched to your drives. A plan that would move those folders outside Lightroom stops with an explanation; `kart apply --force` (or *Apply anyway*) does it regardless |
+| **Folder stores** | `kart folder-store write <drive>:<folder> [-r]` puts a hidden `.kartoteka.json` in each folder with the ratings, labels and photo words of its files. It travels with the folder – moved, renamed, copied to another drive – and scans read it. Files changed or deleted by another program since are reported |
+
 ## Commands
 
 | Command | What it does |
@@ -434,7 +445,7 @@ Every idea collected for this project so far, and where it stands.
 | ~~Near-duplicates~~ **done in 0.4** (resized or re-exported copies) | Visual fingerprints; RAW+JPEG pairs treated as one |
 | ~~Offline Files: recognise what's in photos~~ **done in 0.8** (colour tags built in; objects with a local Ollama model) | On-device photo understanding ("dog", "sunset", also in Latvian), searchable while unplugged |
 | ~~Offline Files: system search integration~~ **done in 0.8** (HTML index pages the system search reads) | Find unplugged-drive files from Spotlight, Windows Search, KDE/GNOME search |
-| LightCraft: per-folder stores | XMP sidecars or a hidden per-folder store, relative paths so moved folders keep their metadata, conflict detection |
+| ~~LightCraft: per-folder stores~~ **done in 0.9** (XMP sidecars + .kartoteka.json folder stores) | XMP sidecars or a hidden per-folder store, relative paths so moved folders keep their metadata, conflict detection |
 | superfile: side-by-side panels | Two file panels with copy, move and compare in the terminal UI |
 
 ### Other suggestions on the roadmap

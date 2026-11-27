@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/diff"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/lrcat"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/organize"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/similar"
@@ -255,8 +256,9 @@ func (s *server) handlePlanNew(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) planAction(w http.ResponseWriter, r *http.Request, act string) {
 	var req struct {
-		ID  string `json:"id"`
-		Dry bool   `json:"dry"`
+		ID    string `json:"id"`
+		Dry   bool   `json:"dry"`
+		Force bool   `json:"force"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		fail(w, 400, "bad request")
@@ -281,6 +283,12 @@ func (s *server) planAction(w http.ResponseWriter, r *http.Request, act string) 
 	if busy && !req.Dry {
 		fail(w, 409, "a scan is running; wait until it is finished")
 		return
+	}
+	if act == "apply" && !req.Dry && !req.Force {
+		if cs := lrcat.Conflicts(s.store, p); len(cs) > 0 {
+			writeJSON(w, map[string]any{"lightroom": lrcat.Describe(cs)})
+			return
+		}
 	}
 	roots, err := ops.ConnectedRoots(s.store)
 	if err != nil {
