@@ -120,7 +120,7 @@ func MountImage(image string) (Mounted, error) {
 		return Mounted{}, errors.New("that is a folder, not a disk image")
 	}
 	if compressedImage.MatchString(abs) {
-		return Mounted{}, errors.New("this image is compressed: unpack it first (kart image unpack)")
+		return Mounted{}, errors.New("this image is compressed: unpack it first (drive-atlas image unpack)")
 	}
 	m := Mounted{Image: abs}
 	switch runtime.GOOS {

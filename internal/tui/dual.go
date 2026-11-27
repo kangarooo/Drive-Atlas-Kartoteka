@@ -105,7 +105,7 @@ func (a *app) dualKey(v *driveView, k string) bool {
 			return true
 		}
 		if e.IsDir {
-			a.setStatus("Copy and move work on files; for folders make a plan (kart folders / flatten)")
+			a.setStatus("Copy and move work on files; for folders make a plan (drive-atlas folders / flatten)")
 			return true
 		}
 		op := ops.OpCopy
@@ -152,7 +152,7 @@ func (a *app) dualKey(v *driveView, k string) bool {
 		return true
 	case "u":
 		if a.lastPlan == "" {
-			a.setStatus("Nothing to undo here (older changes: kart plans / kart undo)")
+			a.setStatus("Nothing to undo here (older changes: drive-atlas plans / drive-atlas undo)")
 			return true
 		}
 		p, err := ops.Load(a.store, a.lastPlan)
@@ -231,7 +231,7 @@ func (a *app) compare() {
 			a.diffLines = append(a.diffLines, fmt.Sprintf("  %s!%s  %s%q%s → %s%q%s", c.Sheet, c.Ref, cRed, c.Old, cReset, cGreen, c.New, cReset))
 		}
 	case "image":
-		a.diffLines = []string{fmt.Sprintf("  %.0f%% of the picture differs. See the changes marked in red in the window app (Clean up → compare) or with kart diff --image.", r.Changed*100)}
+		a.diffLines = []string{fmt.Sprintf("  %.0f%% of the picture differs. See the changes marked in red in the window app (Clean up → compare) or with drive-atlas diff --image.", r.Changed*100)}
 	}
 	a.diffOff = 0
 	a.mode = "diff"

@@ -71,7 +71,7 @@ type Result struct {
 
 // Names that are never catalogued (OS bookkeeping, trash, our own marker).
 var skipNames = map[string]bool{
-	drives.MarkerName: true, "$RECYCLE.BIN": true, "System Volume Information": true,
+	drives.MarkerName: true, drives.LegacyMarkerName: true, "$RECYCLE.BIN": true, "System Volume Information": true,
 	".Trashes": true, ".Spotlight-V100": true, ".fseventsd": true, ".TemporaryItems": true,
 	".DocumentRevisions-V100": true, "lost+found": true, ".DS_Store": true, "Thumbs.db": true,
 	"desktop.ini": true, "$Extend": true, "pagefile.sys": true, "hiberfil.sys": true, "swapfile.sys": true,
@@ -265,7 +265,7 @@ func Drive(store *catalog.Store, d catalog.Drive, mount, sub string, opt Options
 	// Folder store files were read above; they aren't shown as files.
 	kept := entries[:0]
 	for _, e := range entries {
-		if e.IsDir || e.Name() != folderstore.Name {
+		if e.IsDir || !folderstore.IsStore(e.Name()) {
 			kept = append(kept, e)
 		}
 	}

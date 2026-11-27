@@ -72,7 +72,7 @@ func cmdRename(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return errors.New("usage: kart rename-files <drive>:<folder> \"<template>\" [--set client=Smith] [-r] [--only type:photo] [--plan]\n" + templateHelp)
+		return errors.New("usage: drive-atlas rename-files <drive>:<folder> \"<template>\" [--set client=Smith] [-r] [--only type:photo] [--plan]\n" + templateHelp)
 	}
 	d, folder, err := driveFolder(st, pos[0])
 	if err != nil {
@@ -94,7 +94,7 @@ func cmdSort(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("usage: kart sort <drive>:<folder> [\"{date:YYYY}/{date:YYYY-MM-DD}\"] [-r] [--to-root] [--plan]\n" + templateHelp)
+		return errors.New("usage: drive-atlas sort <drive>:<folder> [\"{date:YYYY}/{date:YYYY-MM-DD}\"] [-r] [--to-root] [--plan]\n" + templateHelp)
 	}
 	pattern := "{date:YYYY}/{date:YYYY-MM-DD}"
 	if len(pos) == 2 {
@@ -148,9 +148,9 @@ func cmdOrganize(st *catalog.Store, args []string) error {
 		if f.Where == organize.InParent {
 			flagIn = " --in-parent"
 		}
-		fmt.Printf("      e.g.  kart sort \"%s:%s\" \"%s\"%s --plan   →  %s\n", f.Label, f.Folder, f.Pattern, flagIn, f.Example)
+		fmt.Printf("      e.g.  drive-atlas sort \"%s:%s\" \"%s\"%s --plan   →  %s\n", f.Label, f.Folder, f.Pattern, flagIn, f.Example)
 	}
-	fmt.Println("\nRename files too:  kart rename-files <drive>:<folder> \"{date:YYYYMMDD}_{client}_{seq:4}\" --set client=Smith")
+	fmt.Println("\nRename files too:  drive-atlas rename-files <drive>:<folder> \"{date:YYYYMMDD}_{client}_{seq:4}\" --set client=Smith")
 	return nil
 }
 

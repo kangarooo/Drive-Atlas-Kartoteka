@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// capture runs a kart command in-process and returns what it printed.
+// capture runs a drive-atlas command in-process and returns what it printed.
 func capture(t *testing.T, args ...string) string {
 	t.Helper()
 	r, w, _ := os.Pipe()
@@ -28,7 +28,7 @@ func capture(t *testing.T, args ...string) string {
 	os.Stdout = old
 	out := <-done
 	if err != nil {
-		t.Fatalf("kart %s: %v\n%s", strings.Join(args, " "), err, out)
+		t.Fatalf("drive-atlas %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return out
 }
@@ -55,8 +55,8 @@ func TestEndToEnd(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	other := filepath.Join(root, "other") // a second "home" holding the backup drive
-	t.Setenv("KART_HOME", filepath.Join(root, "catalog"))
-	t.Setenv("KART_BACKUP_PASSWORD", "end to end password")
+	t.Setenv("DRIVE_ATLAS_HOME", filepath.Join(root, "catalog"))
+	t.Setenv("DRIVE_ATLAS_BACKUP_PASSWORD", "end to end password")
 	t.Setenv("NO_COLOR", "1")
 
 	put(t, filepath.Join(home, "Documents", "thesis.txt"), "my thesis")
@@ -104,7 +104,7 @@ func TestEndToEnd(t *testing.T) {
 		}
 	}
 
-	for _, format := range []string{"folder", "tar.gz", "kartbak"} {
+	for _, format := range []string{"folder", "tar.gz", "encrypted"} {
 		capture(t, "reinstall", "backup", "--all", "--to", "Backup Drive:R-"+format, "--format", format)
 		matches, _ := filepath.Glob(filepath.Join(other, "BackupDrive", "R-"+format, "*"))
 		var backup string
@@ -139,7 +139,7 @@ func TestEndToEnd(t *testing.T) {
 	if _, err := exec.LookPath("rclone"); err == nil && os.Getenv("CI") != "" {
 		cloud := filepath.Join(root, "cloud")
 		capture(t, "reinstall", "backup", "--all", "--rclone", ":local:"+filepath.ToSlash(cloud))
-		got, _ := filepath.Glob(filepath.Join(cloud, "*.kartbak"))
+		got, _ := filepath.Glob(filepath.Join(cloud, "*.drive-atlas-backup"))
 		if len(got) != 1 {
 			t.Fatalf("rclone upload: %v", got)
 		}

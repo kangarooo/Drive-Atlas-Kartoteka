@@ -123,7 +123,7 @@ type app struct {
 // Run starts the interactive interface.
 func Run(store *catalog.Store) error {
 	if !term.IsTerminal() {
-		return fmt.Errorf("not a terminal; try `kart drives` or `kart search …`")
+		return fmt.Errorf("not a terminal; try `drive-atlas drives` or `drive-atlas search …`")
 	}
 	st, err := term.MakeRaw()
 	if err != nil {

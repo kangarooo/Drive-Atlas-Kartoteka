@@ -123,3 +123,18 @@ func TestIsOSPartition(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyMarkerIsRenamed(t *testing.T) {
+	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, LegacyMarkerName), []byte(`{"id":"abc123","label":"Old"}`), 0o644)
+	m, err := ReadMarker(root)
+	if err != nil || m.ID != "abc123" {
+		t.Fatalf("legacy marker not read: %+v %v", m, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, MarkerName)); err != nil {
+		t.Fatal("legacy marker was not renamed to " + MarkerName)
+	}
+	if _, err := os.Stat(filepath.Join(root, LegacyMarkerName)); !os.IsNotExist(err) {
+		t.Fatal("old marker still there")
+	}
+}

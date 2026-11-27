@@ -29,7 +29,7 @@ import (
 
 // Drive is one storage volume Drive Atlas has catalogued.
 type Drive struct {
-	ID         string    `json:"id"`                   // stable ID (from the .kart-id marker or generated)
+	ID         string    `json:"id"`                   // stable ID (from the .drive-atlas-id marker or generated)
 	Label      string    `json:"label"`                // user-facing name, e.g. "Weddings 2024 – SSD #3"
 	Location   string    `json:"location,omitempty"`   // where the drive physically lives, e.g. "shelf B"
 	Notes      string    `json:"notes,omitempty"`      // free text
@@ -40,7 +40,7 @@ type Drive struct {
 	UUID       string    `json:"uuid,omitempty"`       // volume UUID / serial reported by the OS
 	HardwareID string    `json:"hardwareId,omitempty"` // disk model/serial when available
 	Capacity   uint64    `json:"capacity,omitempty"`   // bytes
-	HasMarker  bool      `json:"hasMarker"`            // true if a .kart-id file exists on the drive
+	HasMarker  bool      `json:"hasMarker"`            // true if a .drive-atlas-id file exists on the drive
 	LastMount  string    `json:"lastMount,omitempty"`  // mount point / drive letter at last sight
 	LastSeen   time.Time `json:"lastSeen"`             // last time the drive was connected
 	LastScan   time.Time `json:"lastScan,omitempty"`   // last full scan
@@ -108,10 +108,13 @@ type Store struct {
 	entries map[string][]Entry // cache, loaded lazily
 }
 
-// DefaultHome returns the catalog directory: $KART_HOME, or the user config
+// DefaultHome returns the catalog directory: $DRIVE_ATLAS_HOME, or the user config
 // directory + "/drive-atlas".
 func DefaultHome() (string, error) {
-	if h := os.Getenv("KART_HOME"); h != "" {
+	if h := os.Getenv("DRIVE_ATLAS_HOME"); h != "" {
+		return h, nil
+	}
+	if h := os.Getenv("KART_HOME"); h != "" { // name used before 1.4
 		return h, nil
 	}
 	base, err := os.UserConfigDir()
@@ -159,7 +162,7 @@ func (s *Store) loadDrives() error {
 	return nil
 }
 
-// Reload re-reads drives.json (e.g. after another kart process changed it).
+// Reload re-reads drives.json (e.g. after another drive-atlas process changed it).
 func (s *Store) Reload() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -226,7 +229,7 @@ func (s *Store) FindDrive(ref string) (Drive, error) {
 	case 1:
 		return matches[0], nil
 	case 0:
-		return Drive{}, fmt.Errorf("no drive matches %q (see `kart drives`)", ref)
+		return Drive{}, fmt.Errorf("no drive matches %q (see `drive-atlas drives`)", ref)
 	default:
 		names := make([]string, len(matches))
 		for i, m := range matches {

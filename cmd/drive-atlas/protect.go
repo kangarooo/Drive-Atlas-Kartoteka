@@ -53,7 +53,7 @@ func cmdOffload(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 1 || len(to) == 0 {
-		return errors.New("usage: kart offload <card or folder> --to <drive>:<folder> --to <other drive>:<folder>")
+		return errors.New("usage: drive-atlas offload <card or folder> --to <drive>:<folder> --to <other drive>:<folder>")
 	}
 	src, err := drives.ExpandPath(pos[0])
 	if err != nil {
@@ -159,7 +159,7 @@ func cmdBackups(st *catalog.Store, args []string) error {
 		return nil
 	}
 	fmt.Printf("\n%d folders exist on only one drive · %s would be lost with one disk\n", only, format.Size(risk))
-	fmt.Println("Copy them to a second drive, e.g.:  kart offload <folder> --to <backup drive>:<folder>")
+	fmt.Println("Copy them to a second drive, e.g.:  drive-atlas offload <folder> --to <backup drive>:<folder>")
 	return nil
 }
 
@@ -196,15 +196,15 @@ func cmdHealth(st *catalog.Store, args []string) error {
 	return nil
 }
 
-// backupPassword gets the backup password from $KART_BACKUP_PASSWORD or
+// backupPassword gets the backup password from $DRIVE_ATLAS_BACKUP_PASSWORD or
 // asks for it (twice when making a backup).
 func backupPassword(confirm bool) (string, error) {
-	if pw := os.Getenv("KART_BACKUP_PASSWORD"); pw != "" {
+	if pw := os.Getenv("DRIVE_ATLAS_BACKUP_PASSWORD"); pw != "" {
 		return pw, nil
 	}
 	pw, err := term.ReadPassword("Backup password: ")
 	if err != nil {
-		return "", fmt.Errorf("%w (or set KART_BACKUP_PASSWORD)", err)
+		return "", fmt.Errorf("%w (or set DRIVE_ATLAS_BACKUP_PASSWORD)", err)
 	}
 	if confirm {
 		again, err := term.ReadPassword("Again, to be sure: ")

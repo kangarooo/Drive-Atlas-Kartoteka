@@ -1,4 +1,4 @@
-// Command kart is Drive Atlas · Kartoteka: a card index for all your drives.
+// Command drive-atlas is Drive Atlas: a card index for all your drives.
 //
 // It remembers what is on every drive you plug in, so you can browse and
 // search files – with previews – even after the drive is back on the shelf.
@@ -32,84 +32,84 @@ import (
 // Version is set at build time with -ldflags "-X main.Version=v0.1.0".
 var Version = "dev"
 
-const usage = `Drive Atlas · Kartoteka (kart) – a card index for all your drives
+const usage = `Drive Atlas – a card index for all your drives
 
 Usage:
-  kart                         open the interactive terminal UI
-                               (started without a terminal, e.g. double-clicked: opens the window app)
-  kart gui [--no-browser] [--addr 127.0.0.1:8080]
-                               open the window app (runs in your web browser, on this computer only)
-  kart drives                  list catalogued drives (online/offline) and new ones
-  kart add <path> [flags]      add the drive containing <path> and scan it
-  kart scan [drive] [flags]    rescan a connected drive (all connected if omitted)
-  kart ls <drive>[:folder]     list a folder from the catalog (works offline);
-                               -l: created/modified/taken dates, --json: every stored field
-  kart search <query…>         search all drives, e.g. kart search ext:cr2 smith
-  kart dupes [flags]           find duplicate files across all drives
-  kart open <drive>:<path>     open a file in its usual app (drive must be connected)
-  kart label <drive> <label>   rename a drive (also updates its .kart-id marker)
-  kart info <drive> [flags]    show details; set --location, --notes, --role, --auto-sync=false
-  kart fav [add|rm <drive>:<path>]  list or change favorites
-  kart watch [--sync]          print drives as they are connected / disconnected
-                               (--sync: update their catalog automatically)
-  kart forget <drive>          remove a drive from the catalog (drive is untouched)
-  kart qr-label [drive…]       printable labels with a QR code to stick on drives
-  kart plugins                 installed plugins (kart-<name> programs) and event hooks
+  drive-atlas                       open the interactive terminal UI
+                                    (started without a terminal, e.g. double-clicked: opens the window app)
+  drive-atlas gui [--no-browser] [--addr 127.0.0.1:8080]
+                                    open the window app (runs in your web browser, on this computer only)
+  drive-atlas drives                list catalogued drives (online/offline) and new ones
+  drive-atlas add <path> [flags]    add the drive containing <path> and scan it
+  drive-atlas scan [drive] [flags]  rescan a connected drive (all connected if omitted)
+  drive-atlas ls <drive>[:folder]   list a folder from the catalog (works offline);
+                                    -l: created/modified/taken dates, --json: every stored field
+  drive-atlas search <query…>       search all drives, e.g. drive-atlas search ext:cr2 smith
+  drive-atlas dupes [flags]         find duplicate files across all drives
+  drive-atlas open <drive>:<path>   open a file in its usual app (drive must be connected)
+  drive-atlas label <drive> <label>  rename a drive (also updates its .drive-atlas-id marker)
+  drive-atlas info <drive> [flags]  show details; set --location, --notes, --role, --auto-sync=false
+  drive-atlas fav [add|rm <drive>:<path>]  list or change favorites
+  drive-atlas watch [--sync]        print drives as they are connected / disconnected
+                                    (--sync: update their catalog automatically)
+  drive-atlas forget <drive>        remove a drive from the catalog (drive is untouched)
+  drive-atlas qr-label [drive…]     printable labels with a QR code to stick on drives
+  drive-atlas plugins               installed plugins (drive-atlas-plugin-<name> programs) and event hooks
 
 Clean up (suggestions first; changes only through plans you apply, with undo):
-  kart versions [--plan N] [--collect]  documents in several versions
-  kart diff <drive>:<path> <drive>:<path>  what changed between two files
-  kart folders [--plan N]      folders that are copies of each other; merge into the best one
-  kart flatten [--plan N|all]  folders nested more than needed ("Shoot/Shoot")
-  kart similar [--threshold 6] photos that look the same (resized, re-exported)
-  kart pairs                   RAW+JPEG pairs and files that lost their partner
+  drive-atlas versions [--plan N] [--collect]  documents in several versions
+  drive-atlas diff <drive>:<path> <drive>:<path>  what changed between two files
+  drive-atlas folders [--plan N]    folders that are copies of each other; merge into the best one
+  drive-atlas flatten [--plan N|all]  folders nested more than needed ("Shoot/Shoot")
+  drive-atlas similar [--threshold 6] photos that look the same (resized, re-exported)
+  drive-atlas pairs                 RAW+JPEG pairs and files that lost their partner
 
 Organise (also plans with dry run and undo):
-  kart organize                folders that need sorting (card dumps, "New folder (3)")
-  kart rename-files <drive>:<folder> "{date:YYYYMMDD}_{client}_{seq:4}" --set client=Smith [--plan]
-  kart sort <drive>:<folder> ["{date:YYYY}/{date:YYYY-MM-DD}"] [--plan]
-                               (RAW+JPEG and .xmp files stay together; preview unless --plan)
+  drive-atlas organize              folders that need sorting (card dumps, "New folder (3)")
+  drive-atlas rename-files <drive>:<folder> "{date:YYYYMMDD}_{client}_{seq:4}" --set client=Smith [--plan]
+  drive-atlas sort <drive>:<folder> ["{date:YYYY}/{date:YYYY-MM-DD}"] [--plan]
+                                    (RAW+JPEG and .xmp files stay together; preview unless --plan)
 
 Publish (copies only; originals are never changed):
-  kart export <drive>:<folder> <new folder> [--preset web|wordpress|instagram|square|email|full]
+  drive-atlas export <drive>:<folder> <new folder> [--preset web|wordpress|instagram|square|email|full]
               [--watermark logo.png] [--keep-gps] [-r]   resized copies, GPS removed
-  kart publish wordpress <folder> --site https://… --user …   one gallery post per folder (drafts)
-  kart publish rclone <folder> <remote>:<path>         S3, Backblaze, Google Drive… via rclone
+  drive-atlas publish wordpress <folder> --site https://… --user …  one gallery post per folder (drafts)
+  drive-atlas publish rclone <folder> <remote>:<path>  S3, Backblaze, Google Drive… via rclone
 
 Protect:
-  kart offload <card> --to <drive>:<folder> --to <other drive>:<folder>
-                               copy a memory card to two drives, checked with SHA-256
-  kart backups                 folders of photos that exist on only one drive
-  kart health                  full, failing (SMART) or long-unplugged drives
-  kart reinstall check [--all]  what to save before reinstalling: your files, app data, browser
-                               profiles, dotfiles – and what not to save
-  kart reinstall backup --to <drive>:<folder> [--format folder|tar|tar.gz|tar.zst|tar.bz2|kartbak]
+  drive-atlas offload <card> --to <drive>:<folder> --to <other drive>:<folder>
+                                    copy a memory card to two drives, checked with SHA-256
+  drive-atlas backups               folders of photos that exist on only one drive
+  drive-atlas health                full, failing (SMART) or long-unplugged drives
+  drive-atlas reinstall check [--all]  what to save before reinstalling: your files, app data, browser
+                                    profiles, dotfiles – and what not to save
+  drive-atlas reinstall backup --to <drive>:<folder> [--format folder|tar|tar.gz|tar.zst|tar.bz2|encrypted]
                        --rclone <remote>:<path>   (online, encrypted)
-  kart reinstall restore <backup> [--only Documents,.ssh] [--to <folder>] [--accept-edited]
-  kart backup ls <backup> [folder]    look inside a backup (any format) · kart backup show <backup>
-  kart image mount|unmount|unpack|homes|import   disk images (.img .dd) and old disks
+  drive-atlas reinstall restore <backup> [--only Documents,.ssh] [--to <folder>] [--accept-edited]
+  drive-atlas backup ls <backup> [folder]  look inside a backup (any format) · drive-atlas backup show <backup>
+  drive-atlas image mount|unmount|unpack|homes|import  disk images (.img .dd) and old disks
 
 Understand (on this computer only):
-  kart understand [--ai]       tag photos by colour and light; --ai: describe them with a local
-                               vision model (Ollama) – then search "dog", "sunset", "suns"…
-  kart words                   the photo words in the catalog
-  kart index-desktop           pages for Spotlight / Windows Search / KDE / GNOME search
+  drive-atlas understand [--ai]     tag photos by colour and light; --ai: describe them with a local
+                                    vision model (Ollama) – then search "dog", "sunset", "suns"…
+  drive-atlas words                 the photo words in the catalog
+  drive-atlas index-desktop         pages for Spotlight / Windows Search / KDE / GNOME search
 
 Work with other apps:
-  kart rate <drive>:<photo> <0-5|x> [--label green]   stars, reject, colour label → XMP sidecar
-  kart cull sync|sessions|undo [session]   write ratings made offline; undo a session
-  kart lightroom               Lightroom catalogs and the folders they manage (plans won't break them)
-  kart folder-store write <drive>:<folder> [-r]   metadata that travels with the folder
+  drive-atlas rate <drive>:<photo> <0-5|x> [--label green]  stars, reject, colour label → XMP sidecar
+  drive-atlas cull sync|sessions|undo [session]  write ratings made offline; undo a session
+  drive-atlas lightroom             Lightroom catalogs and the folders they manage (plans won't break them)
+  drive-atlas folder-store write <drive>:<folder> [-r]  metadata that travels with the folder
   search: rating>=3  stars:5  rejected  -rejected  label:green
 
-  kart plans · kart plan <id> · kart plan rm <id>
-  kart apply <id> [--dry-run]  carry out a plan (steps on unplugged drives wait)
-  kart undo <id>               undo a plan
+  drive-atlas plans · drive-atlas plan <id> · drive-atlas plan rm <id>
+  drive-atlas apply <id> [--dry-run]  carry out a plan (steps on unplugged drives wait)
+  drive-atlas undo <id>             undo a plan
 
-  kart version
+  drive-atlas version
 
-<drive> is a label, a label prefix or a drive ID. Catalog location: $KART_HOME
-or your config folder (see "kart version").
+<drive> is a label, a label prefix or a drive ID. Catalog location: $DRIVE_ATLAS_HOME
+or your config folder (see "drive-atlas version").
 
 Search syntax: words, -exclude, ext:jpg,cr2  type:raw|photo|video|doc
   drive:<label>  online  offline  size>10mb  size<1g  date:2024-06
@@ -122,7 +122,7 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
-		fmt.Fprintln(os.Stderr, "kart:", err)
+		fmt.Fprintln(os.Stderr, "drive-atlas:", err)
 		os.Exit(1)
 	}
 }
@@ -155,12 +155,13 @@ func run(args []string) error {
 		return nil
 	case "version", "--version", "-v":
 		home, _ := catalog.DefaultHome()
-		fmt.Printf("kart %s\ncatalog: %s\n", Version, home)
+		fmt.Printf("drive-atlas %s\ncatalog: %s\n", Version, home)
 		return nil
 	case "gui", "app", "window":
 		fs := flag.NewFlagSet("gui", flag.ContinueOnError)
 		noBrowser := fs.Bool("no-browser", false, "don't open the browser, just print the address")
 		addr := fs.String("addr", "127.0.0.1:0", "address to listen on (keep it on 127.0.0.1)")
+		quit := fs.Bool("quit-when-closed", false, "stop about a minute after the last window is closed (used by the menu entry)")
 		if _, err := parseFlags(fs, rest); err != nil {
 			return err
 		}
@@ -168,7 +169,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return web.Run(st, web.Options{Addr: *addr, OpenBrowser: !*noBrowser, Version: Version,
+		return web.Run(st, web.Options{Addr: *addr, OpenBrowser: !*noBrowser, AutoQuit: *quit, Version: Version,
 			Logf: func(f string, a ...any) { fmt.Printf(f, a...) }})
 	case "ui", "tui":
 		st, err := openStore()
@@ -277,7 +278,7 @@ func run(args []string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("unknown command %q – run `kart help` (or `kart plugins` for installed plugins)", cmd)
+	return fmt.Errorf("unknown command %q – run `drive-atlas help` (or `drive-atlas plugins` for installed plugins)", cmd)
 }
 
 // parseFlags lets flags appear before or after positional arguments.
@@ -363,7 +364,7 @@ func cmdDrives(st *catalog.Store, args []string) error {
 		}
 	}
 	if !drives.HomeCatalogued(st) {
-		fmt.Println("\nThis computer: catalogue your home folder with  kart add ~   (or a folder in it:  kart add ~/Pictures)")
+		fmt.Println("\nThis computer: catalogue your home folder with  drive-atlas add ~   (or a folder in it:  drive-atlas add ~/Pictures)")
 	}
 	if len(fresh) > 0 {
 		fmt.Println()
@@ -386,7 +387,7 @@ func cmdDrives(st *catalog.Store, args []string) error {
 			fmt.Printf("  + %-26s %s  %s %s%s%s\n", format.Fit(v.Display(), 26), v.MountPoint,
 				format.USize(v.Capacity), v.FSType, kind, extra)
 		}
-		fmt.Println("\n  Add one with:  kart add <mount point> --label \"My label\"")
+		fmt.Println("\n  Add one with:  drive-atlas add <mount point> --label \"My label\"")
 	}
 	return nil
 }
@@ -406,7 +407,7 @@ func cmdAdd(st *catalog.Store, args []string) error {
 	label := fs.String("label", "", "label for the drive, e.g. \"Weddings 2024 – SSD #3\"")
 	location := fs.String("location", "", "where the drive is kept, e.g. \"shelf B\"")
 	role := fs.String("role", "", "working, archive, backup or system")
-	noMarker := fs.Bool("no-marker", false, "don't write the hidden .kart-id file (use for camera cards / client drives)")
+	noMarker := fs.Bool("no-marker", false, "don't write the hidden .drive-atlas-id file (use for camera cards / client drives)")
 	noScan := fs.Bool("no-scan", false, "only register, don't scan")
 	whole := fs.Bool("whole", false, "scan the whole drive even if <path> is a sub-folder")
 	thumbs, hash, noExif, skipHidden := scanFlags(fs)
@@ -415,7 +416,7 @@ func cmdAdd(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: kart add <path> [--label L] [--location L] [--no-marker] [--thumbs cover|all|none]")
+		return errors.New("usage: drive-atlas add <path> [--label L] [--location L] [--no-marker] [--thumbs cover|all|none]")
 	}
 	target, err := drives.ExpandPath(pos[0])
 	if err != nil {
@@ -426,7 +427,7 @@ func cmdAdd(st *catalog.Store, args []string) error {
 	if err != nil || drives.OwnDisk(vol) {
 		// This computer's own disk: catalogue the folder on its own.
 		if *whole {
-			return errors.New("--whole can't be used on this computer's own disk; add your home folder (kart add ~) or a folder inside it")
+			return errors.New("--whole can't be used on this computer's own disk; add your home folder (drive-atlas add ~) or a folder inside it")
 		}
 		return addFolder(st, target, *label, *location, *role, *noScan, scanOpt)
 	}
@@ -508,7 +509,7 @@ func cmdScan(st *catalog.Store, args []string) error {
 			}
 		}
 		if len(targets) == 0 {
-			return errors.New("no catalogued drive is connected (add one with `kart add <path>`)")
+			return errors.New("no catalogued drive is connected (add one with `drive-atlas add <path>`)")
 		}
 	} else {
 		for _, ref := range pos {
@@ -599,7 +600,7 @@ func cmdLs(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: kart ls <drive>[:folder] [-r] [-l] [--json]")
+		return errors.New("usage: drive-atlas ls <drive>[:folder] [-r] [-l] [--json]")
 	}
 	ref, dir := splitRef(pos[0])
 	d, err := st.FindDrive(ref)
@@ -716,7 +717,7 @@ func cmdSearch(st *catalog.Store, args []string) error {
 		}
 	}
 	if len(pos) == 0 {
-		return errors.New("usage: kart search <query…>   (see `kart help` for the syntax)")
+		return errors.New("usage: drive-atlas search <query…>   (see `drive-atlas help` for the syntax)")
 	}
 	q, err := query.Parse(strings.Join(pos, " "))
 	if err != nil {
@@ -772,7 +773,7 @@ func cmdSearch(st *catalog.Store, args []string) error {
 
 func cmdOpen(st *catalog.Store, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: kart open <drive>:<path>")
+		return errors.New("usage: drive-atlas open <drive>:<path>")
 	}
 	ref, rel := splitRef(args[0])
 	d, err := st.FindDrive(ref)
@@ -893,7 +894,7 @@ func cmdDupes(st *catalog.Store, args []string) error {
 
 func cmdLabel(st *catalog.Store, args []string) error {
 	if len(args) < 2 {
-		return errors.New("usage: kart label <drive> <new label>")
+		return errors.New("usage: drive-atlas label <drive> <new label>")
 	}
 	d, err := st.FindDrive(args[0])
 	if err != nil {
@@ -927,7 +928,7 @@ func cmdInfo(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: kart info <drive> [--location L] [--notes N] [--role R]")
+		return errors.New("usage: drive-atlas info <drive> [--location L] [--notes N] [--role R]")
 	}
 	d, err := st.FindDrive(pos[0])
 	if err != nil {
@@ -989,11 +990,11 @@ func cmdInfo(st *catalog.Store, args []string) error {
 	kv("Identity", ident)
 	kv("Previews", d.ThumbMode)
 	if d.Folder != "" {
-		kv("Auto-sync", "off for folders on this computer – rescan with `kart scan`")
+		kv("Auto-sync", "off for folders on this computer – rescan with `drive-atlas scan`")
 	} else if d.NoAutoSync {
 		kv("Auto-sync", "off")
 	} else {
-		kv("Auto-sync", "on (when plugged in, in the app or `kart watch --sync`)")
+		kv("Auto-sync", "on (when plugged in, in the app or `drive-atlas watch --sync`)")
 	}
 	kv("ID", d.ID)
 	return nil
@@ -1007,7 +1008,7 @@ func cmdForget(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: kart forget <drive> [--yes]")
+		return errors.New("usage: drive-atlas forget <drive> [--yes]")
 	}
 	d, err := st.FindDrive(pos[0])
 	if err != nil {
@@ -1067,7 +1068,7 @@ func cmdWatch(st *catalog.Store, args []string) error {
 			if e.Connected {
 				extra := ""
 				if !known {
-					extra = "  (new – add with: kart add " + e.Volume.MountPoint + ")"
+					extra = "  (new – add with: drive-atlas add " + e.Volume.MountPoint + ")"
 				}
 				fmt.Printf("%s  🔌 connected     %s at %s%s\n", ts, name, e.Volume.MountPoint, extra)
 				if known && *sync {
@@ -1116,11 +1117,11 @@ func cmdFav(st *catalog.Store, args []string) error {
 		return nil
 	}
 	if len(args) > 0 {
-		return errors.New("usage: kart fav            list favorites\n       kart fav add <drive>:<path> [note]\n       kart fav rm <drive>:<path>")
+		return errors.New("usage: drive-atlas fav            list favorites\n       drive-atlas fav add <drive>:<path> [note]\n       drive-atlas fav rm <drive>:<path>")
 	}
 	favs := st.Favorites()
 	if len(favs) == 0 {
-		fmt.Println("No favorites yet. Add one with: kart fav add <drive>:<path>")
+		fmt.Println("No favorites yet. Add one with: drive-atlas fav add <drive>:<path>")
 		return nil
 	}
 	online := onlineSet(st)

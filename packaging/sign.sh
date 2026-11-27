@@ -38,18 +38,18 @@ if [ -n "$MACOS_CERT_P12" ]; then
   [ -n "$MACOS_NOTARY_KEY_JSON" ] && printf '%s' "$MACOS_NOTARY_KEY_JSON" > /tmp/notary.json
   for arch in amd64 arm64; do
     work=$(mktemp -d)
-    (cd "$work" && unzip -q "$OLDPWD/dist/DriveAtlas-macos-$arch.zip")
+    (cd "$work" && unzip -q "$OLDPWD/dist/drive-atlas-macos-$arch.zip")
     rcodesign sign --p12-file /tmp/mac.p12 --p12-password "$MACOS_CERT_PASSWORD" \
       --code-signature-flags runtime "$work/Drive Atlas.app"
     if [ -f /tmp/notary.json ]; then
       rcodesign notary-submit --api-key-file /tmp/notary.json --staple "$work/Drive Atlas.app"
     fi
-    rm "dist/DriveAtlas-macos-$arch.zip"
-    (cd "$work" && zip -qry "$OLDPWD/dist/DriveAtlas-macos-$arch.zip" "Drive Atlas.app")
+    rm "dist/drive-atlas-macos-$arch.zip"
+    (cd "$work" && zip -qry "$OLDPWD/dist/drive-atlas-macos-$arch.zip" "Drive Atlas.app")
     rcodesign sign --p12-file /tmp/mac.p12 --p12-password "$MACOS_CERT_PASSWORD" \
-      --code-signature-flags runtime "dist/kart-darwin-$arch"
+      --code-signature-flags runtime "dist/drive-atlas-macos-$arch"
     rm -rf "$work"
-    echo "signed DriveAtlas-macos-$arch.zip and kart-darwin-$arch"
+    echo "signed drive-atlas-macos-$arch.zip and drive-atlas-macos-$arch"
   done
   rm -f /tmp/mac.p12 /tmp/notary.json
   signed=1

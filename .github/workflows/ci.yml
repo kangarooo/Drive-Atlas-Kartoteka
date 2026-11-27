@@ -36,10 +36,10 @@ jobs:
       - name: Smoke test
         shell: bash
         run: |
-          go build -o kart${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/kart
-          go build -o kart-gui${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/kart-gui
-          ./kart version
-          ./kart drives
+          go build -o drive-atlas${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/drive-atlas
+          go build -o drive-atlas-window${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/drive-atlas-window
+          ./drive-atlas version
+          ./drive-atlas drives
 
   disk-images:
     # Opens real disk images with each system's own tools.
@@ -68,7 +68,7 @@ jobs:
           mkfs.ext4 -q -F -E offset=1048576 -d tree disk.img 30M
           for img in bare.img disk.img; do
             echo "== $img"
-            sudo KART_IMAGE_TEST="$PWD/$img" KART_IMAGE_USER=anna ./imgtest -test.run TestRealImage -test.v
+            sudo DRIVE_ATLAS_IMAGE_TEST="$PWD/$img" DRIVE_ATLAS_IMAGE_USER=anna ./imgtest -test.run TestRealImage -test.v
           done
       - name: macOS – raw FAT32 image of an old Windows disk
         if: runner.os == 'macOS'
@@ -82,7 +82,7 @@ jobs:
           hdiutil detach /Volumes/OLDPC >/dev/null
           hdiutil convert old.dmg -format UDTO -o old >/dev/null
           mv old.cdr old.img
-          KART_IMAGE_TEST="$PWD/old.img" KART_IMAGE_USER=Janis ./imgtest -test.run TestRealImage -test.v
+          DRIVE_ATLAS_IMAGE_TEST="$PWD/old.img" DRIVE_ATLAS_IMAGE_USER=Janis ./imgtest -test.run TestRealImage -test.v
       - name: Windows – NTFS VHDX of an old Windows disk
         if: runner.os == 'Windows'
         shell: pwsh
@@ -105,8 +105,8 @@ jobs:
           detach vdisk
           "@ | Set-Content dp2.txt
           diskpart /s dp2.txt | Out-Null
-          $env:KART_IMAGE_TEST = $vhd
-          $env:KART_IMAGE_USER = 'Janis'
+          $env:DRIVE_ATLAS_IMAGE_TEST = $vhd
+          $env:DRIVE_ATLAS_IMAGE_USER = 'Janis'
           & .\imgtest.exe "-test.run=TestRealImage" "-test.v"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 

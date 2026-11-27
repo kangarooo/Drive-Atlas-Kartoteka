@@ -1,9 +1,9 @@
 // Package plugins lets other programs extend Drive Atlas without changing
 // it:
 //
-//   - Commands: a program named kart-<name> (in the catalog's "plugins"
-//     folder, or anywhere on PATH) becomes `kart <name>`, like git's
-//     subcommands. It gets KART_HOME (the catalog folder) and KART_VERSION.
+//   - Commands: a program named drive-atlas-plugin-<name> (in the catalog's "plugins"
+//     folder, or anywhere on PATH) becomes `drive-atlas <name>`, like git's
+//     subcommands. It gets DRIVE_ATLAS_HOME (the catalog folder) and DRIVE_ATLAS_VERSION.
 //   - Hooks: programs in <catalog>/hooks/<event>/ run after an event, with
 //     the details as JSON on standard input. Events: drive-connected,
 //     scan-done, offload-done, plan-applied. A hook that fails or takes
@@ -53,6 +53,10 @@ type Plugin struct {
 
 // List returns the command plugins found in the catalog's plugins folder
 // and on PATH (the catalog folder wins for duplicate names).
+// Prefix starts the file name of every plugin program, e.g.
+// drive-atlas-plugin-hello (drive-atlas-plugin-hello.exe on Windows).
+const Prefix = "drive-atlas-plugin-"
+
 func List(home string) []Plugin {
 	seen := map[string]bool{}
 	var out []Plugin
@@ -65,10 +69,10 @@ func List(home string) []Plugin {
 		}
 		for _, e := range ents {
 			n := e.Name()
-			if !strings.HasPrefix(n, "kart-") {
+			if !strings.HasPrefix(n, Prefix) {
 				continue
 			}
-			name := strings.TrimPrefix(n, "kart-")
+			name := strings.TrimPrefix(n, Prefix)
 			if runtime.GOOS == "windows" {
 				name = strings.TrimSuffix(name, filepath.Ext(name))
 			}
@@ -100,7 +104,7 @@ func Find(home, name string) (Plugin, bool) {
 func Run(p Plugin, home, version string, args []string) (int, error) {
 	cmd := exec.Command(p.Path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = append(os.Environ(), "KART_HOME="+home, "KART_VERSION="+version)
+	cmd.Env = append(os.Environ(), "DRIVE_ATLAS_HOME="+home, "DRIVE_ATLAS_VERSION="+version)
 	err := cmd.Run()
 	if ee, ok := err.(*exec.ExitError); ok {
 		return ee.ExitCode(), nil
@@ -152,7 +156,7 @@ func Fire(home, version, event string, payload any) []HookResult {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		cmd := exec.CommandContext(ctx, h)
 		cmd.Stdin = bytes.NewReader(body)
-		cmd.Env = append(os.Environ(), "KART_HOME="+home, "KART_VERSION="+version, "KART_EVENT="+event)
+		cmd.Env = append(os.Environ(), "DRIVE_ATLAS_HOME="+home, "DRIVE_ATLAS_VERSION="+version, "DRIVE_ATLAS_EVENT="+event)
 		var buf bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &buf, &buf
 		err := cmd.Run()

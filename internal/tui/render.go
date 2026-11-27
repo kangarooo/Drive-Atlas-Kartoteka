@@ -108,7 +108,7 @@ func (a *app) titleBar(w int) string {
 	on := len(a.online)
 	off := len(a.drives) - on
 	right := fmt.Sprintf("%d online · %d offline ", on, off)
-	left := " Drive Atlas · Kartoteka"
+	left := " Drive Atlas"
 	gap := w - utf8.RuneCountInString(left) - utf8.RuneCountInString(right)
 	if gap < 1 {
 		return cell(left, w, cTitle)
@@ -155,7 +155,7 @@ func (a *app) renderSide(w, h int) []string {
 	if len(a.items) == 0 {
 		lines = append(lines, cell(" No drives yet", w, cDim))
 		lines = append(lines, cell(" Plug one in or run", w, cDim))
-		lines = append(lines, cell("   kart add <path>", w, cDim))
+		lines = append(lines, cell("   drive-atlas add <path>", w, cDim))
 		return lines
 	}
 	start := 0
@@ -583,7 +583,7 @@ func (a *app) renderPreview(w, h int) []string {
 	if !on && !e.IsDir && media.IsPhoto(e.Ext()) {
 		add("", "")
 		add("No preview saved. Rescan with", cDim)
-		add("`kart scan --thumbs all` to keep one.", cDim)
+		add("`drive-atlas scan --thumbs all` to keep one.", cDim)
 	}
 	return lines
 }

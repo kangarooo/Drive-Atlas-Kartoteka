@@ -133,7 +133,7 @@ func TestScanAndDupes(t *testing.T) {
 	write(t, filepath.Join(root, "Backup copy/A.jpg"), red)
 	write(t, filepath.Join(root, "notes.txt"), []byte("hello"))
 	write(t, filepath.Join(root, ".DS_Store"), []byte("junk"))
-	write(t, filepath.Join(root, ".kart-id"), []byte(`{"id":"x"}`))
+	write(t, filepath.Join(root, ".drive-atlas-id"), []byte(`{"id":"x"}`))
 
 	d := catalog.Drive{ID: "d1", Label: "Test"}
 	if err := store.PutDrive(d); err != nil {
@@ -152,7 +152,7 @@ func TestScanAndDupes(t *testing.T) {
 	es, _ := store.Entries("d1")
 	var found bool
 	for _, e := range es {
-		if e.Path == ".DS_Store" || e.Path == ".kart-id" {
+		if e.Path == ".DS_Store" || e.Path == ".drive-atlas-id" {
 			t.Fatalf("%s should be skipped", e.Path)
 		}
 		if e.Path == "Shoot/B.jpg" {

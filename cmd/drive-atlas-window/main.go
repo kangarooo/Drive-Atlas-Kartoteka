@@ -1,4 +1,4 @@
-// Command kart-gui starts the Drive Atlas window app: double-click it and the
+// Command drive-atlas-window starts the Drive Atlas window app: double-click it and the
 // app opens in your web browser. It stops by itself a little while after the
 // last window is closed.
 //

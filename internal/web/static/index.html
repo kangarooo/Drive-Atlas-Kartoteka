@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Drive Atlas · Kartoteka</title>
+<title>Drive Atlas</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='14' width='52' height='38' rx='8' fill='%232f6fdb'/%3E%3Crect x='14' y='22' width='36' height='6' rx='3' fill='white'/%3E%3Crect x='14' y='33' width='24' height='6' rx='3' fill='white' opacity='.7'/%3E%3Ccircle cx='47' cy='42' r='3' fill='%2345d483'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -223,7 +223,7 @@ dialog.wide { width: min(1000px, 96vw); }
 <header>
   <div class="brand">
     <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="14" width="52" height="38" rx="8" fill="#2f6fdb"/><rect x="14" y="22" width="36" height="6" rx="3" fill="#fff"/><rect x="14" y="33" width="24" height="6" rx="3" fill="#fff" opacity=".7"/><circle cx="47" cy="42" r="3" fill="#45d483"/></svg>
-    <span>Drive Atlas <small>· Kartoteka</small></span>
+    <span>Drive Atlas</span>
   </div>
   <div class="searchbox">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -269,7 +269,7 @@ dialog.wide { width: min(1000px, 96vw); }
       <option value="large">Large previews for every photo – view photos properly while unplugged (~100 KB each)</option>
       <option value="none">No previews</option>
     </select>
-    <div class="check"><input type="checkbox" id="addNoMarker"><span>Don't write the small hidden <code>.kart-id</code> file on this drive (camera cards, client drives). It is then recognised by its fingerprint.</span></div>
+    <div class="check"><input type="checkbox" id="addNoMarker"><span>Don't write the small hidden <code>.drive-atlas-id</code> file on this drive (camera cards, client drives). It is then recognised by its fingerprint.</span></div>
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok" id="addOk">Add and scan</button></div>
   </form>
 </dialog>
@@ -344,7 +344,7 @@ function ago(iso) {
   for (const [lim, div, w] of steps) if (s < lim) { const n = Math.floor(s / div); return n + " " + w + (n === 1 || w === "min" ? "" : "s") + " ago"; }
 }
 async function api(path, body) {
-  const opt = { headers: { "X-Kart-Token": TOKEN } };
+  const opt = { headers: { "X-Drive-Atlas-Token": TOKEN } };
   if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   const r = await fetch(path, opt);
   let data = null; try { data = await r.json(); } catch (_) {}
@@ -359,7 +359,7 @@ function thumbURL(driveId, p, dir) { return "/api/thumb?" + qp({ d: driveId, p, 
 // ---------- state ----------
 const S = { drives: [], volumes: [], drive: null, dir: "", entries: [], online: false, sel: null,
   view: "grid", mode: "browse", hits: null, query: "", scanning: null };
-try { S.view = localStorage.getItem("kart.view") || "grid"; } catch (_) { S.view = "grid"; }
+try { S.view = localStorage.getItem("drive-atlas.view") || "grid"; } catch (_) { S.view = "grid"; }
 const driveById = id => S.drives.find(d => d.id === id);
 const where = d => d.scanRoot ? (d.mount.replace(/[\\/]$/, "") + "/" + d.scanRoot) : d.mount;
 
@@ -465,7 +465,7 @@ function crumbs() {
 function viewToggle() {
   const seg = el("div", { class: "seg" });
   for (const [v, label] of [["grid", "Grid"], ["list", "List"]]) {
-    seg.append(el("button", { class: S.view === v ? "active" : "", onclick: () => { S.view = v; try { localStorage.setItem("kart.view", v); } catch (_) {} renderMain(); } }, label));
+    seg.append(el("button", { class: S.view === v ? "active" : "", onclick: () => { S.view = v; try { localStorage.setItem("drive-atlas.view", v); } catch (_) {} renderMain(); } }, label));
   }
   return seg;
 }
@@ -586,7 +586,7 @@ async function renderPreview() {
     add("Kept at", d.location); add("Role", d.role); add("Files", int(d.fileCount)); add("In catalog", size(d.totalBytes));
     add("Capacity", d.capacity ? size(d.capacity) : ""); add("Free", d.online && d.free ? size(d.free) : "");
     add("File system", d.fsType); add("Scanned", ago(d.lastScan)); add("Folder", d.scanRoot);
-    add("Identity", d.hasMarker ? ".kart-id marker" : "fingerprint"); add("Notes", d.notes);
+    add("Identity", d.hasMarker ? ".drive-atlas-id marker" : "fingerprint"); add("Notes", d.notes);
     pv.append(kv, el("div", { class: "actions" }, el("button", { onclick: () => editDialog(d) }, "Edit details"),
       d.online ? el("button", { onclick: () => rescan(d) }, "Rescan") : null));
     return;
@@ -1252,10 +1252,10 @@ function renderReinstall() {
   const dsel = el("select", { onchange: e => { R.to.drive = e.target.value; } }, [el("option", { value: "" }, "choose a drive…")].concat(online.map(d => el("option", { value: d.id }, d.label))));
   dsel.value = R.to.drive || "";
   const fsel = el("select", { onchange: e => { R.format = e.target.value; renderReinstall(); } },
-    ((R.check && R.check.formats) || [{ id: "folder", note: "plain copies" }, { id: "kartbak", note: "encrypted" }]).map(f => el("option", { value: f.id }, f.id + " – " + f.note)));
+    ((R.check && R.check.formats) || [{ id: "folder", note: "plain copies" }, { id: "encrypted", note: "encrypted" }]).map(f => el("option", { value: f.id }, f.id + " – " + f.note)));
   fsel.value = R.format;
   const allBox = el("input", { type: "checkbox", onchange: e => { R.all = e.target.checked; R.check = null; runReCheck(); } }); allBox.checked = R.all;
-  const enc = R.format === "kartbak";
+  const enc = R.format === "encrypted";
   box.replaceChildren(el("div", { class: "group form orgform" },
     el("div", { class: "h" }, el("span", {}, "Before reinstalling this computer")),
     el("div", { class: "hint" }, "Finds your files and the hidden places where programs keep data, and saves them to another drive or online – with a checklist and the list of your programs. Caches are left out."),
@@ -1305,7 +1305,7 @@ function drawCheck() {
 }
 async function runReBackup() {
   const R = S.re, out = $("#reBk"), remote = (R.remote || "").trim();
-  const enc = R.format === "kartbak" || !!remote;
+  const enc = R.format === "encrypted" || !!remote;
   const pw = enc ? $("#rePw").value : "", pw2 = enc ? $("#rePw2").value : "";
   if (!R.to.drive && !remote) return toast("Choose a drive, or an rclone remote");
   if (enc && pw.length < 8) return toast("Use a password of at least 8 characters");
@@ -1313,7 +1313,7 @@ async function runReBackup() {
   if (enc && !confirm("Keep this password somewhere safe – not only on this computer. Without it the backup can't be opened.")) return;
   out.replaceChildren(el("span", { class: "progress indet" }, el("i")));
   try {
-    const r = await api("/api/protect/reinstall/backup", { drive: R.to.drive || "", folder: R.to.folder || "", password: pw, remote, format: remote && R.format === "folder" ? "kartbak" : R.format, all: R.all });
+    const r = await api("/api/protect/reinstall/backup", { drive: R.to.drive || "", folder: R.to.folder || "", password: pw, remote, format: remote && R.format === "folder" ? "encrypted" : R.format, all: R.all });
     if (enc) { $("#rePw").value = ""; $("#rePw2").value = ""; }
     const where = r.uploaded || r.file || r.folder;
     out.replaceChildren(el("div", { class: r.failed ? "note warn" : "note" }, `✔ ${int(r.files || r.copied || 0)} files saved` + (r.bytes ? ` (${size(r.bytes)})` : "") + ` → ${where}` + (r.failed ? ` · ${r.failed} failed` : "") + ". The checklist and program list are inside."),
@@ -1326,9 +1326,9 @@ async function runReBackup() {
 function renderExplorer() {
   const X = S.re.ex || (S.re.ex = {});
   const box = el("div", { class: "group form orgform", id: "explorer" }, el("div", { class: "h" }, el("span", {}, "Backup explorer – look inside and restore")),
-    el("div", { class: "hint" }, "Open any backup made here – a plain folder, .tar, .tar.gz, .tar.zst, .tar.bz2 or encrypted .kartbak – browse it, and restore what you tick into your home folder (or another folder). Files already there are left alone; every file is checked."),
+    el("div", { class: "hint" }, "Open any backup made here – a plain folder, .tar, .tar.gz, .tar.zst, .tar.bz2 or encrypted .drive-atlas-backup – browse it, and restore what you tick into your home folder (or another folder). Files already there are left alone; every file is checked."),
     el("div", { class: "grid2" },
-      el("div", {}, el("label", {}, "Backup folder or file"), el("input", { type: "text", value: X.path || "", placeholder: "folder with manifest.json, or a .kartbak / .tar.gz … file", oninput: e => { X.path = e.target.value; } })),
+      el("div", {}, el("label", {}, "Backup folder or file"), el("input", { type: "text", value: X.path || "", placeholder: "folder with manifest.json, or a .drive-atlas-backup / .tar.gz … file", oninput: e => { X.path = e.target.value; } })),
       el("div", {}, el("label", {}, "Password (encrypted backups)"), el("input", { type: "password", id: "exPw", autocomplete: "off" }))),
     el("div", { class: "btns" }, el("button", { class: "primary", onclick: openBackup }, "Open")), el("div", { id: "exOut" }));
   setTimeout(drawExplorer, 0);
@@ -1527,7 +1527,7 @@ function stopCull() {
 
 async function printLabels(id) {
   try {
-    const r = await fetch("/api/labels?" + qp({ d: id || "" }), { headers: { "X-Kart-Token": TOKEN } });
+    const r = await fetch("/api/labels?" + qp({ d: id || "" }), { headers: { "X-Drive-Atlas-Token": TOKEN } });
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
     const url = URL.createObjectURL(new Blob([await r.text()], { type: "text/html" }));
     const w = window.open(url, "_blank");

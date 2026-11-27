@@ -41,7 +41,7 @@ func cmdExport(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return errors.New("usage: kart export <drive>:<folder> <new folder for the copies> [--preset web] [--watermark logo.png] [-r]")
+		return errors.New("usage: drive-atlas export <drive>:<folder> <new folder for the copies> [--preset web] [--watermark logo.png] [-r]")
 	}
 	p, ok := publish.FindPreset(*preset)
 	if !ok {
@@ -102,19 +102,19 @@ func cmdExport(st *catalog.Store, args []string) error {
 		gps = "all metadata removed"
 	}
 	fmt.Printf("  %s · originals untouched\n", gps)
-	fmt.Println("Upload:  kart publish wordpress " + res.Target + " --site https://… --user …")
-	fmt.Println("         kart publish rclone " + res.Target + " <remote>:<path>")
+	fmt.Println("Upload:  drive-atlas publish wordpress " + res.Target + " --site https://… --user …")
+	fmt.Println("         drive-atlas publish rclone " + res.Target + " <remote>:<path>")
 	return nil
 }
 
 func cmdPublish(st *catalog.Store, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: kart publish wordpress <folder> --site https://example.com --user <name>   ·   kart publish rclone <folder> <remote>:<path>")
+		return errors.New("usage: drive-atlas publish wordpress <folder> --site https://example.com --user <name>   ·   drive-atlas publish rclone <folder> <remote>:<path>")
 	}
 	switch args[0] {
 	case "rclone":
 		if len(args) != 3 {
-			return errors.New("usage: kart publish rclone <folder> <remote>:<path>   (remotes: rclone listremotes)")
+			return errors.New("usage: drive-atlas publish rclone <folder> <remote>:<path>   (remotes: rclone listremotes)")
 		}
 		return publish.Rclone(args[1], args[2], os.Stdout)
 	case "wordpress", "wp":
@@ -122,9 +122,9 @@ func cmdPublish(st *catalog.Store, args []string) error {
 		return fmt.Errorf("unknown target %q: use wordpress or rclone", args[0])
 	}
 	fs := flag.NewFlagSet("publish wordpress", flag.ContinueOnError)
-	site := fs.String("site", os.Getenv("KART_WP_SITE"), "site address, e.g. https://example.com (or $KART_WP_SITE)")
-	user := fs.String("user", os.Getenv("KART_WP_USER"), "WordPress user name (or $KART_WP_USER)")
-	pass := fs.String("app-password", "", "application password (better: $KART_WP_PASSWORD, so it isn't in your shell history)")
+	site := fs.String("site", os.Getenv("DRIVE_ATLAS_WP_SITE"), "site address, e.g. https://example.com (or $DRIVE_ATLAS_WP_SITE)")
+	user := fs.String("user", os.Getenv("DRIVE_ATLAS_WP_USER"), "WordPress user name (or $DRIVE_ATLAS_WP_USER)")
+	pass := fs.String("app-password", "", "application password (better: $DRIVE_ATLAS_WP_PASSWORD, so it isn't in your shell history)")
 	status := fs.String("status", "draft", "post status: draft, publish, private or pending")
 	title := fs.String("title", "", "post title (when uploading one folder)")
 	category := fs.String("category", "", "category for every post (default: the folder above each gallery)")
@@ -133,14 +133,14 @@ func cmdPublish(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: kart publish wordpress <folder of copies> --site https://… --user …")
+		return errors.New("usage: drive-atlas publish wordpress <folder of copies> --site https://… --user …")
 	}
 	pw := *pass
 	if pw == "" {
-		pw = os.Getenv("KART_WP_PASSWORD")
+		pw = os.Getenv("DRIVE_ATLAS_WP_PASSWORD")
 	}
 	if *site == "" || *user == "" || pw == "" {
-		return errors.New("needs --site, --user and an application password ($KART_WP_PASSWORD).\nMake one in WordPress: Users → Profile → Application Passwords")
+		return errors.New("needs --site, --user and an application password ($DRIVE_ATLAS_WP_PASSWORD).\nMake one in WordPress: Users → Profile → Application Passwords")
 	}
 	res, err := publish.FromDir(pos[0])
 	if err != nil {

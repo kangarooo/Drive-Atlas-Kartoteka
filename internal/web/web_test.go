@@ -39,7 +39,7 @@ func do(s *server, method, target, token, host string) *httptest.ResponseRecorde
 	req := httptest.NewRequest(method, target, strings.NewReader("{}"))
 	req.Host = host
 	if token != "" {
-		req.Header.Set("X-Kart-Token", token)
+		req.Header.Set("X-Drive-Atlas-Token", token)
 	}
 	rec := httptest.NewRecorder()
 	s.routes().ServeHTTP(rec, req)
@@ -89,7 +89,7 @@ func TestListAndSearch(t *testing.T) {
 	_ = s.store.UpdateDrive("d1", func(d *catalog.Drive) { d.Location = "shelf B" })
 	req := httptest.NewRequest("POST", "/api/open", strings.NewReader(`{"d":"d1","p":"Smith/notes.txt"}`))
 	req.Host = s.host
-	req.Header.Set("X-Kart-Token", "tok")
+	req.Header.Set("X-Drive-Atlas-Token", "tok")
 	w := httptest.NewRecorder()
 	s.routes().ServeHTTP(w, req)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "shelf B") {
@@ -100,7 +100,7 @@ func TestListAndSearch(t *testing.T) {
 func post(s *server, target, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", target, strings.NewReader(body))
 	req.Host = s.host
-	req.Header.Set("X-Kart-Token", "tok")
+	req.Header.Set("X-Drive-Atlas-Token", "tok")
 	w := httptest.NewRecorder()
 	s.routes().ServeHTTP(w, req)
 	return w

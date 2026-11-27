@@ -66,7 +66,7 @@ func Files(a, b string) (Result, error) {
 		return Result{}, err
 	}
 	if sa.IsDir() || sb.IsDir() {
-		return Result{}, errors.New("folders can't be compared here; use `kart folders`")
+		return Result{}, errors.New("folders can't be compared here; use `drive-atlas folders`")
 	}
 	r := Result{SizeA: sa.Size(), SizeB: sb.Size()}
 	if sa.Size() == sb.Size() {

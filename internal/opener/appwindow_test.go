@@ -17,7 +17,7 @@ func TestAppWindowStartsChromiumInAppMode(t *testing.T) {
 	os.WriteFile(fake, []byte("#!/bin/sh\necho \"$@\" > "+log+"\n"), 0o755)
 	t.Setenv("PATH", dir)
 	t.Setenv("DISPLAY", ":99")
-	t.Setenv("KART_BROWSER", "")
+	t.Setenv("DRIVE_ATLAS_BROWSER", "")
 	if got := FindAppBrowser(); got != fake {
 		t.Fatalf("found %q", got)
 	}
@@ -33,8 +33,8 @@ func TestAppWindowStartsChromiumInAppMode(t *testing.T) {
 	if !strings.Contains(args, "--app=http://127.0.0.1:1234/?t=x") || !strings.Contains(args, "--user-data-dir=") {
 		t.Fatalf("args: %q", args)
 	}
-	t.Setenv("KART_BROWSER", "default")
+	t.Setenv("DRIVE_ATLAS_BROWSER", "default")
 	if FindAppBrowser() != "" {
-		t.Fatal("KART_BROWSER=default must use the normal browser")
+		t.Fatal("DRIVE_ATLAS_BROWSER=default must use the normal browser")
 	}
 }

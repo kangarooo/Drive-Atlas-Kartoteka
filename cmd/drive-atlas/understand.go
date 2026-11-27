@@ -56,14 +56,14 @@ func cmdUnderstand(st *catalog.Store, args []string) error {
 			fmt.Println("A local vision model is installed: add --ai to find dogs, weddings, mountains…")
 		}
 	}
-	fmt.Println(`Search:  kart search sunset   ·  kart search tag:dog   ·  Latvian works too: kart search saulriets`)
+	fmt.Println(`Search:  drive-atlas search sunset   ·  drive-atlas search tag:dog   ·  Latvian works too: drive-atlas search saulriets`)
 	return nil
 }
 
 func cmdWords(st *catalog.Store, args []string) error {
 	ws := understand.Words(st)
 	if len(ws) == 0 {
-		fmt.Println("No photo words yet: run  kart understand  (add --ai with a local vision model)")
+		fmt.Println("No photo words yet: run  drive-atlas understand  (add --ai with a local vision model)")
 		return nil
 	}
 	for i, w := range ws {

@@ -1,4 +1,4 @@
-# Drive Atlas · Kartoteka
+# Drive Atlas
 
 **A card index for all your drives.** Plug a drive in once, and Drive Atlas
 remembers every file and folder on it, with photo previews. When the drive is
@@ -7,19 +7,20 @@ the file you need: *search first, plug in second.*
 
 Built for photographers and anyone with a drawer full of external drives, who
 no longer remember where they saved what. It runs on **Windows, macOS and
-Linux** in two forms that share one catalog:
+Linux**. One program, `drive-atlas`, works in two ways and both share one
+catalog:
 
-- **Drive Atlas** – the window app: a drives overview, folders as picture
-  cards, a preview panel, search with quick filters, favorites and duplicates.
-  It opens in your browser but runs only on your computer.
-- **`kart`** – the terminal version (in the spirit of
-  [superfile](https://superfile.dev/)), with the same catalog plus commands for
-  scripts.
+- **Window app**: a drives overview, folders as picture cards, a preview
+  panel, search with quick filters, favorites and duplicates. It opens in
+  your browser but runs only on your computer.
+- **Terminal version** (in the spirit of [superfile](https://superfile.dev/)),
+  with the same catalog plus commands for scripts.
 
-> *Kartotēka* is Latvian for "card index". It's pronounced *kar-to-TEH-ka*.
+Everything Drive Atlas creates is named `drive-atlas`, so it's always clear
+where a file or setting comes from. See [Names](#names-drive-atlas-uses).
 
 ```
- Drive Atlas · Kartoteka                                                    2 online · 3 offline
+ Drive Atlas                                                    2 online · 3 offline
  DRIVES                    │ Weddings SSD:/Clients/Smith/2024-06-14 │ IMG_0002.JPG
  ● Weddings SSD            │ ◩ IMG_0001.JPG        23 MB 2024-06-14 │ ● Weddings SSD
  ● Archive 2023            │ ◩ IMG_0002.JPG        24 MB 2024-06-14 │
@@ -37,9 +38,9 @@ Linux** in two forms that share one catalog:
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v1.3.0)
+## What it does (v1.4.0)
 
-- **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
+- **Recognises every drive.** A tiny hidden `.drive-atlas-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
   Camera cards, client drives and read-only disks can skip the marker
   (`--no-marker`). They are then recognised by a fingerprint: volume UUID or
@@ -52,7 +53,7 @@ Linux** in two forms that share one catalog:
   show when they were last seen, how full they were and where they are kept
   ("shelf B").
 - **Syncs itself.** When a catalogued drive is plugged in again, its catalog is
-  updated in the background (window app, terminal UI, or `kart watch --sync`).
+  updated in the background (window app, terminal UI, or `drive-atlas watch --sync`).
   You can switch this off per drive.
 - **Drives overview** with status, free-space bars, last sync and favorites per
   drive.
@@ -82,58 +83,64 @@ Linux** in two forms that share one catalog:
 
 Download from [Releases](https://github.com/kangarooo/Drive-Atlas-Kartoteka/releases):
 
-| Your computer | Window app | Terminal version |
+| Your computer | Download | What it is |
 |---|---|---|
-| Windows (most PCs) | `DriveAtlas-windows-amd64.exe` | `kart-windows-amd64.exe` |
-| Windows on ARM | `DriveAtlas-windows-arm64.exe` | `kart-windows-arm64.exe` |
-| Mac with Apple chip | `DriveAtlas-macos-arm64.zip` | `kart-darwin-arm64` |
-| Mac with Intel chip | `DriveAtlas-macos-amd64.zip` | `kart-darwin-amd64` |
-| Linux | `DriveAtlas-linux-amd64.tar.gz` (both included) | `kart-linux-amd64` |
-| Linux on ARM | `DriveAtlas-linux-arm64.tar.gz` (both included) | `kart-linux-arm64` |
-| Debian, Ubuntu, Mint | `drive-atlas_<version>_amd64.deb` / `_arm64.deb` (both included) | |
+| Windows (most PCs) | `drive-atlas-windows-amd64.exe` | window app – double-click |
+| | `drive-atlas-terminal-windows-amd64.exe` | terminal version (Windows needs a separate one) |
+| Windows on ARM | `drive-atlas-windows-arm64.exe`, `drive-atlas-terminal-windows-arm64.exe` | same, for ARM |
+| Mac with Apple chip | `drive-atlas-macos-arm64.zip` | *Drive Atlas.app* |
+| | `drive-atlas-macos-arm64` | the program for the Terminal |
+| Mac with Intel chip | `drive-atlas-macos-amd64.zip`, `drive-atlas-macos-amd64` | same, for Intel |
+| Linux | `drive-atlas-linux-amd64.tar.gz` | program + menu entry + installer |
+| | `drive-atlas-linux-amd64` | just the program (window app or terminal) |
+| Debian, Ubuntu, Mint | `drive-atlas_<version>_amd64.deb` / `_arm64.deb` | package: menu entry + `drive-atlas` command |
+| Linux on ARM | `drive-atlas-linux-arm64.tar.gz`, `drive-atlas-linux-arm64` | same, for ARM |
 
-- **Windows:** double-click `DriveAtlas-windows-amd64.exe`. SmartScreen may warn
-  because the app isn't code-signed yet: *More info → Run anyway*. Use Windows
-  Terminal for the terminal version.
+- **Windows:** double-click `drive-atlas-windows-amd64.exe`. SmartScreen may
+  warn because the app isn't code-signed yet: *More info → Run anyway*. For the
+  terminal version, rename `drive-atlas-terminal-windows-amd64.exe` to
+  `drive-atlas.exe` and run it in Windows Terminal.
 - **Mac:** unzip, drag *Drive Atlas* to Applications, and the first time
-  *right-click → Open → Open* (it isn't notarised yet).
+  *right-click → Open → Open* (it isn't notarised yet). For the Terminal:
+  `chmod +x drive-atlas-macos-arm64 && mv drive-atlas-macos-arm64 /usr/local/bin/drive-atlas`.
 - **Linux:** unpack and run `./install.sh`. *Drive Atlas* then appears in your
-  applications menu and `kart` is in `~/.local/bin`. Or run `./drive-atlas`
-  directly: it prints its address in the terminal, and if no browser opens by
-  itself, copy that address into your browser.
-- **Terminal version:** `chmod +x kart-*` on macOS/Linux, then run it in a
-  terminal. Started without a terminal (double-clicked), `kart` opens the
-  window app instead.
+  applications menu and `drive-atlas` is in `~/.local/bin`. Or
+  `sudo apt install ./drive-atlas_*.deb`.
+- **One program, two ways:** in a terminal, `drive-atlas` opens the terminal
+  version; started from the desktop (menu, double-click), it opens the window
+  app. `drive-atlas gui` opens the window app from a terminal; it prints its
+  address, and if no browser opens by itself, copy that address into your
+  browser.
 
 The window app closes by itself about a minute after you close its browser tab.
-Starting it again while it's running opens the same window. `kart gui` starts
+Starting it again while it's running opens the same window. `drive-atlas gui` starts
 it from a terminal.
 
 Or build it yourself (Go 1.24+):
 
 ```sh
-go install github.com/kangarooo/drive-atlas-kartoteka/cmd/kart@latest
+go install github.com/kangarooo/drive-atlas-kartoteka/cmd/drive-atlas@latest
 ```
 
 ## Quick start
 
 ```sh
-kart drives                                   # what's connected, what's catalogued
-kart add /Volumes/WD_PASSPORT --label "Weddings 2024 – SSD #3" --location "shelf B"
-kart add E:\ --label "Archive 2023" --thumbs all   # Windows, previews for every photo
-kart add /media/janis/EOS_DIGITAL --no-marker      # camera card: don't write to it
-kart add ~                                    # this computer's home folder
-kart add ~/Pictures --label "Photos on laptop"     # or just one folder in it
-kart                                          # open the terminal UI
-kart gui                                      # open the window app
+drive-atlas drives                                   # what's connected, what's catalogued
+drive-atlas add /Volumes/WD_PASSPORT --label "Weddings 2024 – SSD #3" --location "shelf B"
+drive-atlas add E:\ --label "Archive 2023" --thumbs all   # Windows, previews for every photo
+drive-atlas add /media/janis/EOS_DIGITAL --no-marker      # camera card: don't write to it
+drive-atlas add ~                                    # this computer's home folder
+drive-atlas add ~/Pictures --label "Photos on laptop"     # or just one folder in it
+drive-atlas                                          # open the terminal UI
+drive-atlas gui                                      # open the window app
 ```
 
 Then unplug the drive. It's still there:
 
 ```sh
-kart search IMG_0423
-kart ls "weddings:Clients/Smith"
-kart dupes
+drive-atlas search IMG_0423
+drive-atlas ls "weddings:Clients/Smith"
+drive-atlas dupes
 ```
 
 ## Search and filters
@@ -145,7 +152,7 @@ same search language works everywhere:
 |---|---|
 | Window app | Type in the search box at the top (or press `/`). Results update as you type. Click the quick filters above the results. |
 | Terminal UI | Press `/`, type, press `Enter`. `Enter` on a result jumps to its folder, `o` opens it. |
-| Command line | `kart search <query>` (`--limit N`, `--limit 0` for all, `--json`) |
+| Command line | `drive-atlas search <query>` (`--limit N`, `--limit 0` for all, `--json`) |
 
 ### Search syntax
 
@@ -231,11 +238,11 @@ with name, drive, folder, size, date and camera. **Favorites** and
 |---|---|
 | Window app | the first 500 results (the total is shown) |
 | Terminal UI | up to 5 000 results |
-| `kart search` | 200 by default; `--limit N`, or `--limit 0` for all |
+| `drive-atlas search` | 200 by default; `--limit N`, or `--limit 0` for all |
 
 ### Duplicate search options
 
-`kart dupes` and the *Duplicates* tab find identical files across all drives.
+`drive-atlas dupes` and the *Duplicates* tab find identical files across all drives.
 
 | Option | Meaning |
 |---|---|
@@ -256,13 +263,13 @@ overwritten, and steps on unplugged drives wait until they are connected.
 
 | Command | What it does |
 |---|---|
-| `kart versions [--plan N] [--collect]` | Documents in several versions (`report final (2).docx`, `report_v3.docx`); older ones get clear names like `report__v2_2025-02-11_from-Desktop.docx`, in place or in `_versions/` |
-| `kart diff <drive>:<path> <drive>:<path>` | What changed: lines of text, Word, ODT, PowerPoint, PDF, HTML, RTF; cells of xlsx, ods, csv; pixels of photos (`--image diff.png`) |
-| `kart folders [--plan N]` | Folders that are copies of each other (identical, subset, overlapping, diverged), the best home folder, and a merge plan |
-| `kart flatten [--plan N\|all]` | `Shoot/Shoot` after unzipping, `New folder (2)`; DCIM, Lightroom, `.git`, RAW/Edited/Export are never touched |
-| `kart similar [--threshold 6]` | Photos that look the same (resized, re-exported, lightly edited); RAW+JPEG pairs count as one |
-| `kart pairs` | RAW+JPEG pairs and files that lost their partner |
-| `kart plans` · `kart plan <id>` · `kart apply <id> [--dry-run]` · `kart undo <id>` | Look at, try, apply and undo plans |
+| `drive-atlas versions [--plan N] [--collect]` | Documents in several versions (`report final (2).docx`, `report_v3.docx`); older ones get clear names like `report__v2_2025-02-11_from-Desktop.docx`, in place or in `_versions/` |
+| `drive-atlas diff <drive>:<path> <drive>:<path>` | What changed: lines of text, Word, ODT, PowerPoint, PDF, HTML, RTF; cells of xlsx, ods, csv; pixels of photos (`--image diff.png`) |
+| `drive-atlas folders [--plan N]` | Folders that are copies of each other (identical, subset, overlapping, diverged), the best home folder, and a merge plan |
+| `drive-atlas flatten [--plan N\|all]` | `Shoot/Shoot` after unzipping, `New folder (2)`; DCIM, Lightroom, `.git`, RAW/Edited/Export are never touched |
+| `drive-atlas similar [--threshold 6]` | Photos that look the same (resized, re-exported, lightly edited); RAW+JPEG pairs count as one |
+| `drive-atlas pairs` | RAW+JPEG pairs and files that lost their partner |
+| `drive-atlas plans` · `drive-atlas plan <id>` · `drive-atlas apply <id> [--dry-run]` · `drive-atlas undo <id>` | Look at, try, apply and undo plans |
 
 In the window app it's the **Clean up** tab: *Document versions* (tick two to
 compare), *Folder copies*, *Nested folders*, *Similar photos* (side by side),
@@ -278,9 +285,9 @@ You see a preview first; `--plan` saves it as a plan (dry run, apply, undo).
 
 | Command | What it does |
 |---|---|
-| `kart organize` | Folders that need sorting: photos from many days in one folder (card dumps), camera folders like `100CANON` copied as they were, names like `New folder (3)`, `copy`, `unsorted` |
-| `kart rename-files <drive>:<folder> "<template>" [--set client=Smith] [-r] [--only type:photo] [--plan]` | Rename files, e.g. `{date:YYYYMMDD}_{client}_{seq:4}` → `20240614_Smith_0001.CR2` + `.JPG` |
-| `kart sort <drive>:<folder> ["<pattern>"] [--in-parent \| --to-root] [-r] [--plan]` | Move files into folders, e.g. `{date:YYYY}/{date:YYYY-MM-DD}` (default) or `{date:YYYY-MM-DD}_{folder}`; folders left empty are removed |
+| `drive-atlas organize` | Folders that need sorting: photos from many days in one folder (card dumps), camera folders like `100CANON` copied as they were, names like `New folder (3)`, `copy`, `unsorted` |
+| `drive-atlas rename-files <drive>:<folder> "<template>" [--set client=Smith] [-r] [--only type:photo] [--plan]` | Rename files, e.g. `{date:YYYYMMDD}_{client}_{seq:4}` → `20240614_Smith_0001.CR2` + `.JPG` |
+| `drive-atlas sort <drive>:<folder> ["<pattern>"] [--in-parent \| --to-root] [-r] [--plan]` | Move files into folders, e.g. `{date:YYYY}/{date:YYYY-MM-DD}` (default) or `{date:YYYY-MM-DD}_{folder}`; folders left empty are removed |
 
 Template fields: `{name}` `{ext}` `{date:YYYY-MM-DD}` (capture date, else
 modified; `YYYY YY MM DD hh mm ss`) `{seq}` `{seq:4}` (number in date order)
@@ -298,11 +305,11 @@ uploaded.
 
 | Command | What it does |
 |---|---|
-| `kart export <drive>:<folder> <new folder> [--preset web] [-r]` | Copies resized to a preset: `web` 2048 px · `wordpress` 2560 px · `instagram` 1080×1350 (4:5 crop) · `square` 1080×1080 · `email` 1280 px · `full`. Also `--size`, `--quality`, `--format png`. Never writes into a folder that isn't empty |
+| `drive-atlas export <drive>:<folder> <new folder> [--preset web] [-r]` | Copies resized to a preset: `web` 2048 px · `wordpress` 2560 px · `instagram` 1080×1350 (4:5 crop) · `square` 1080×1080 · `email` 1280 px · `full`. Also `--size`, `--quality`, `--format png`. Never writes into a folder that isn't empty |
 | `--watermark logo.png [--wm-pos br] [--wm-size 20] [--wm-opacity 70]` | Your PNG logo on every copy |
 | GPS and metadata | The GPS location is removed by default (`--keep-gps` keeps it); camera and date stay; the old embedded thumbnail is wiped; `--strip-all` removes everything. Rotated photos come out upright |
-| `kart publish wordpress <folder> --site https://… --user …` | Every folder becomes a post with a gallery; the folder above it becomes the category; posts are **drafts** unless `--status publish`. Uses an application password from `$KART_WP_PASSWORD` (WordPress → Users → Profile → Application Passwords) |
-| `kart publish rclone <folder> <remote>:<path>` | Copy to S3, Backblaze B2, Google Drive, Dropbox… with [rclone](https://rclone.org) (`rclone config` once) |
+| `drive-atlas publish wordpress <folder> --site https://… --user …` | Every folder becomes a post with a gallery; the folder above it becomes the category; posts are **drafts** unless `--status publish`. Uses an application password from `$DRIVE_ATLAS_WP_PASSWORD` (WordPress → Users → Profile → Application Passwords) |
+| `drive-atlas publish rclone <folder> <remote>:<path>` | Copy to S3, Backblaze B2, Google Drive, Dropbox… with [rclone](https://rclone.org) (`rclone config` once) |
 
 In the window app: the **Publish** tab (make copies → upload to WordPress, or
 with rclone). The password is used once and never saved.
@@ -311,15 +318,15 @@ with rclone). The password is used once and never saved.
 
 | Command | What it does |
 |---|---|
-| `kart offload <card> --to <drive>:<folder> --to <other drive>:<folder>` | Copies a memory card (photos, RAW, video, sound, `.xmp`) to two drives at once, into date folders (`--pattern`, default `{date:YYYY}/{date:YYYY-MM-DD}`). Every copy is read back and checked with SHA-256; files already safely there are skipped, so an interrupted offload just runs again; a different file with the same name is never overwritten; the card is never changed. When everything is on both drives it tells you the card can be formatted |
-| `kart backups [--all]` | Folders of photos and videos that exist on only one drive ("only here") or partly, with what one dead disk would take |
-| `kart health` | Drives over 90 % full, unplugged for 9+ months (spin them up yearly), catalogs over a year old, and the disk's own SMART verdict and bad sectors when `smartctl` is installed |
-| `kart reinstall check [--all]` | What to save before reinstalling, explained: your files that no other drive has (or, with `--all`, all your files), and the hidden places where programs keep data – browser profiles, mail, keys, Adobe/Capture One/DaVinci Resolve/Ableton/FL Studio/OBS…, game saves, dotfiles – plus an overview of the app-data folders (AppData, Library, .config) and advice: what *not* to save (system folders), and when to make a disk image instead (see [Moving to a new system](#moving-to-a-new-system-v12)) |
-| `kart reinstall backup --to <drive>:<folder> [--format …] [--all]` | Saves it, with `CHECKLIST.txt`, `INSTALLED-PROGRAMS.txt` and a manifest of checksums. Formats: `folder` (plain copies), `tar`, `tar.gz`, `tar.zst`, `tar.bz2`, `kartbak` (encrypted) |
-| `kart reinstall backup --rclone <remote>:<path>` | Encrypted, then uploaded to S3, Backblaze, Google Drive… (AES-256-GCM, key from your password with PBKDF2-SHA256, authenticated chunks) |
-| `kart reinstall restore <backup> [--only Documents,.ssh] [--to <folder>] [--accept-edited]` | Puts it back – all or a part, into the home folder or elsewhere – never overwriting a file that is there; every file is checked before it is moved into place |
-| `kart backup ls <backup> [folder]` · `kart backup show <backup>` | **Backup explorer**: look inside any backup (plain, tar, gz, zst, bz2, encrypted) and read its checklist |
-| `kart image mount <file.img>` · `unpack` · `homes` · `import <old user folder>` | **Disk images and old disks**: open a raw image read-only (Linux udisks, macOS hdiutil, Windows .vhd/.vhdx/.iso), find the user folders on it, and copy what's missing into the new home folder |
+| `drive-atlas offload <card> --to <drive>:<folder> --to <other drive>:<folder>` | Copies a memory card (photos, RAW, video, sound, `.xmp`) to two drives at once, into date folders (`--pattern`, default `{date:YYYY}/{date:YYYY-MM-DD}`). Every copy is read back and checked with SHA-256; files already safely there are skipped, so an interrupted offload just runs again; a different file with the same name is never overwritten; the card is never changed. When everything is on both drives it tells you the card can be formatted |
+| `drive-atlas backups [--all]` | Folders of photos and videos that exist on only one drive ("only here") or partly, with what one dead disk would take |
+| `drive-atlas health` | Drives over 90 % full, unplugged for 9+ months (spin them up yearly), catalogs over a year old, and the disk's own SMART verdict and bad sectors when `smartctl` is installed |
+| `drive-atlas reinstall check [--all]` | What to save before reinstalling, explained: your files that no other drive has (or, with `--all`, all your files), and the hidden places where programs keep data – browser profiles, mail, keys, Adobe/Capture One/DaVinci Resolve/Ableton/FL Studio/OBS…, game saves, dotfiles – plus an overview of the app-data folders (AppData, Library, .config) and advice: what *not* to save (system folders), and when to make a disk image instead (see [Moving to a new system](#moving-to-a-new-system-v12)) |
+| `drive-atlas reinstall backup --to <drive>:<folder> [--format …] [--all]` | Saves it, with `CHECKLIST.txt`, `INSTALLED-PROGRAMS.txt` and a manifest of checksums. Formats: `folder` (plain copies), `tar`, `tar.gz`, `tar.zst`, `tar.bz2`, `encrypted` (encrypted) |
+| `drive-atlas reinstall backup --rclone <remote>:<path>` | Encrypted, then uploaded to S3, Backblaze, Google Drive… (AES-256-GCM, key from your password with PBKDF2-SHA256, authenticated chunks) |
+| `drive-atlas reinstall restore <backup> [--only Documents,.ssh] [--to <folder>] [--accept-edited]` | Puts it back – all or a part, into the home folder or elsewhere – never overwriting a file that is there; every file is checked before it is moved into place |
+| `drive-atlas backup ls <backup> [folder]` · `drive-atlas backup show <backup>` | **Backup explorer**: look inside any backup (plain, tar, gz, zst, bz2, encrypted) and read its checklist |
+| `drive-atlas image mount <file.img>` · `unpack` · `homes` · `import <old user folder>` | **Disk images and old disks**: open a raw image read-only (Linux udisks, macOS hdiutil, Windows .vhd/.vhdx/.iso), find the user folders on it, and copy what's missing into the new home folder |
 
 In the window app: the **Protect** tab, which also offers connected camera
 cards (drives with a DCIM folder) as offload sources.
@@ -331,11 +338,11 @@ this computer; nothing is uploaded.
 
 | Command | What it does |
 |---|---|
-| `kart understand` | Tags photos by colour and light: `sunset`, `night`, `dark`, `bright`, `sky`, `water`, `greenery`, `black-and-white`, and `graphic` for logos and screenshots. New scans do this by themselves. Saved previews are used, so photos on unplugged drives are covered when they were scanned with `--thumbs all` or `large` |
-| `kart understand --ai` | Also describes each photo with a **local vision model** through [Ollama](https://ollama.com) (`ollama pull moondream`, or llava): `dog`, `wedding`, `cake`, `mountains`… Photos already described are skipped; `--redo` does them again, `--limit` stops early |
-| `kart search sunset` · `kart search tag:dog` | Plain search words also match what the photo shows; `tag:` / `what:` match only that. **Latvian works too:** `suns`, `kāzas`, `saulriets`, `jūra`, `mežs`… |
-| `kart words` | The photo words in the catalog, most common first |
-| `kart index-desktop` | Writes one small page per folder into `Documents/Drive Atlas index`. **Spotlight, Windows Search and KDE/GNOME search** index it, so typing a file name in your computer's own search tells you which unplugged drive has it. Only its own pages are ever replaced or removed |
+| `drive-atlas understand` | Tags photos by colour and light: `sunset`, `night`, `dark`, `bright`, `sky`, `water`, `greenery`, `black-and-white`, and `graphic` for logos and screenshots. New scans do this by themselves. Saved previews are used, so photos on unplugged drives are covered when they were scanned with `--thumbs all` or `large` |
+| `drive-atlas understand --ai` | Also describes each photo with a **local vision model** through [Ollama](https://ollama.com) (`ollama pull moondream`, or llava): `dog`, `wedding`, `cake`, `mountains`… Photos already described are skipped; `--redo` does them again, `--limit` stops early |
+| `drive-atlas search sunset` · `drive-atlas search tag:dog` | Plain search words also match what the photo shows; `tag:` / `what:` match only that. **Latvian works too:** `suns`, `kāzas`, `saulriets`, `jūra`, `mežs`… |
+| `drive-atlas words` | The photo words in the catalog, most common first |
+| `drive-atlas index-desktop` | Writes one small page per folder into `Documents/Drive Atlas index`. **Spotlight, Windows Search and KDE/GNOME search** index it, so typing a file name in your computer's own search tells you which unplugged drive has it. Only its own pages are ever replaced or removed |
 
 In the window app: the **Drives** page has a *Find photos by what they show*
 panel with the most common words (click one to search) and buttons for
@@ -346,18 +353,18 @@ search. The preview panel shows what a photo shows.
 
 | Feature | How |
 |---|---|
-| **Culling** | Window app: **Browse → Cull** shows one photo at a time. `1`–`5` stars, `X` reject, `0` clear, `6`–`9` red/yellow/green/blue, `←` `→` move, *Undo this session*. RAW+JPEG pairs count as one. Terminal: `kart rate <drive>:<photo> 4 --label green` |
+| **Culling** | Window app: **Browse → Cull** shows one photo at a time. `1`–`5` stars, `X` reject, `0` clear, `6`–`9` red/yellow/green/blue, `←` `→` move, *Undo this session*. RAW+JPEG pairs count as one. Terminal: `drive-atlas rate <drive>:<photo> 4 --label green` |
 | **XMP sidecars** | Ratings and labels go into `IMG_0001.xmp` next to the photo (also `IMG_0001.CR2.xmp` when that already exists, darktable-style): Lightroom, Capture One, darktable, digiKam and Bridge read them. Existing sidecars are edited in place, so their develop settings are kept. Photos are never changed |
-| **Rate while unplugged** | Ratings of photos on an unplugged drive are kept in the catalog and written to the sidecars when it is connected (automatically in the window app, or `kart cull sync`). `kart cull sessions` / `kart cull undo` |
+| **Rate while unplugged** | Ratings of photos on an unplugged drive are kept in the catalog and written to the sidecars when it is connected (automatically in the window app, or `drive-atlas cull sync`). `drive-atlas cull sessions` / `drive-atlas cull undo` |
 | **Reading sidecars** | Scans read ratings, labels and keywords from existing sidecars. Search: `rating>=3`, `stars:5`, `rejected`, `-rejected`, `label:green` |
-| **Lightroom catalogs** | `kart lightroom` reads every `.lrcat` on the connected drives (a small built-in SQLite reader, including the recent changes in the `-wal` file; the catalog is only read) and remembers which folders it manages – also for catalogs made on a Mac, whose `/Volumes/<drive>` paths are matched to your drives. A plan that would move those folders outside Lightroom stops with an explanation; `kart apply --force` (or *Apply anyway*) does it regardless |
-| **Folder stores** | `kart folder-store write <drive>:<folder> [-r]` puts a hidden `.kartoteka.json` in each folder with the ratings, labels and photo words of its files. It travels with the folder – moved, renamed, copied to another drive – and scans read it. Files changed or deleted by another program since are reported |
+| **Lightroom catalogs** | `drive-atlas lightroom` reads every `.lrcat` on the connected drives (a small built-in SQLite reader, including the recent changes in the `-wal` file; the catalog is only read) and remembers which folders it manages – also for catalogs made on a Mac, whose `/Volumes/<drive>` paths are matched to your drives. A plan that would move those folders outside Lightroom stops with an explanation; `drive-atlas apply --force` (or *Apply anyway*) does it regardless |
+| **Folder stores** | `drive-atlas folder-store write <drive>:<folder> [-r]` puts a hidden `.drive-atlas.json` in each folder with the ratings, labels and photo words of its files. It travels with the folder – moved, renamed, copied to another drive – and scans read it. Files changed or deleted by another program since are reported |
 
 ## Moving to a new system (v1.2)
 
 **What to save.** Most people keep their files in Documents, Pictures,
 Desktop and Downloads – but programs keep data in hidden places too, and
-`kart reinstall check` (or **Protect → Before reinstalling**) lists the ones
+`drive-atlas reinstall check` (or **Protect → Before reinstalling**) lists the ones
 on your computer:
 
 | | Windows | macOS | Linux |
@@ -391,26 +398,26 @@ expert mode with `-icds` (skip the disk-size check) and `-k1` (resize the partit
 | `folder` (plain copies) | full | only that file is lost | any file manager |
 | `tar` | full | usually only that file | 7-Zip, PeaZip, The Unarchiver, Ark, tar, **the backup explorer** |
 | `tar.gz` / `tar.zst` / `tar.bz2` | smaller | everything after the damaged spot can be lost | the same, and the backup explorer |
-| `kartbak` (encrypted) | smaller | the damaged part is refused | the backup explorer (with the password) |
+| `encrypted` (encrypted) | smaller | the damaged part is refused | the backup explorer (with the password) |
 
 Plain folders are the safest and readable anywhere. **Restore still works if
 people look into them or even edit files**: the manifest notices which copies
 changed since the backup; they are skipped by default and restored as they are
 now with `--accept-edited` (or the tick box in the explorer). Packed files
 can't be edited in place, so for them the explorer is the way to look inside.
-For online storage use `kartbak`.
+For online storage use `encrypted`.
 
-**Old disks and disk images.** `kart image mount old.img` (or *Protect → Disk
+**Old disks and disk images.** `drive-atlas image mount old.img` (or *Protect → Disk
 images*) opens a raw `.img`/`.dd` image read-only so its partitions appear as
 drives (Linux: udisks, may ask for your password; macOS: hdiutil; Windows can
 open `.vhd`/`.vhdx`/`.iso` – for raw `.img` use OSFMount or 7-Zip).
 Compressed images (`.img.gz`, `.img.bz2`, `.img.zst`) are unpacked first.
-Run as root (`sudo kart image mount …`), Linux uses `losetup` and read-only
+Run as root (`sudo drive-atlas image mount …`), Linux uses `losetup` and read-only
 mounts under `/mnt/drive-atlas-*` instead. Every release is tested on real
 images: ext4 (bare and partitioned) on Linux, raw FAT32 on macOS, NTFS VHDX
 on Windows.
-`kart image homes` finds the user folders (`Users\<name>`, `home/<name>`),
-and `kart image import` copies what's missing into the new home folder –
+`drive-atlas image homes` finds the user folders (`Users\<name>`, `home/<name>`),
+and `drive-atlas image import` copies what's missing into the new home folder –
 `AppData`, `Library` and `.config` land in the same places, where the
 programs look for them. Clonezilla images (partclone format) are recognised
 and explained: restore them with Clonezilla/Rescuezilla.
@@ -419,40 +426,40 @@ and explained: restore them with Clonezilla/Rescuezilla.
 
 | Feature | How |
 |---|---|
-| **App window** | The window app opens in a window of its own – no tabs, no address bar – using Chrome, Edge, Brave or Chromium in app mode with a separate profile; without those, in your default browser. `KART_BROWSER=default` always uses the normal browser |
+| **App window** | The window app opens in a window of its own – no tabs, no address bar – using Chrome, Edge, Brave or Chromium in app mode with a separate profile; without those, in your default browser. `DRIVE_ATLAS_BROWSER=default` always uses the normal browser |
 | **Installers** | Linux: `drive-atlas_<version>_amd64.deb` / `_arm64.deb` (`sudo apt install ./drive-atlas_*.deb`) adds both programs and the menu entry; the `.tar.gz` with `install.sh` still works without root |
 | **Signing** | `packaging/sign.sh` signs the Windows programs (Authenticode, osslsigncode) and the Mac app (Developer ID, hardened runtime, notarization with rcodesign) during the release – as soon as the certificates are added as repository secrets (`WINDOWS_CERT_PFX`, `WINDOWS_CERT_PASSWORD`, `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `MACOS_NOTARY_KEY_JSON`). Until then the downloads are unsigned, as before |
 | **Two panels (terminal UI)** | Press `\|`: two file panels side by side, each on any drive and folder; `Tab` moves between drives, left and right. `c` copies the selected file into the other panel's folder (checked, also between drives), `m` moves it (same drive), `=` compares the two selected files, `u` undoes the last copy or move |
-| **Plugins** | Any program named `kart-<name>` in `<catalog>/plugins` or on `PATH` becomes `kart <name>` (it gets `KART_HOME`). `kart plugins` lists them |
+| **Plugins** | Any program named `drive-atlas-plugin-<name>` in `<catalog>/plugins` or on `PATH` becomes `drive-atlas <name>` (it gets `DRIVE_ATLAS_HOME`). `drive-atlas plugins` lists them |
 | **Hooks** | Programs in `<catalog>/hooks/<event>/` run after `drive-connected`, `scan-done`, `offload-done` and `plan-applied`, with the details as JSON on stdin (e.g. send a phone notification when a card offload is safe). Failures go to `hooks.log` and never stop Drive Atlas |
-| **QR drive labels** | `kart qr-label [drive…]` (or **Label** on a drive card in the window app) makes a printable page of 60 × 34 mm labels: QR code, label, ID, size and where the drive is kept. Any phone camera reading the code shows the drive and its place |
+| **QR drive labels** | `drive-atlas qr-label [drive…]` (or **Label** on a drive card in the window app) makes a printable page of 60 × 34 mm labels: QR code, label, ID, size and where the drive is kept. Any phone camera reading the code shows the drive and its place |
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `kart` | Interactive terminal UI (drives · files · preview) |
-| `kart gui` | The window app in your browser (`--no-browser`, `--addr`) |
-| `kart drives [--json]` | List catalogued drives (online/offline) and new connected ones |
-| `kart add <path>` | Register the drive containing `<path>` and scan it. Use `--label`, `--location`, `--role`, `--no-marker`, `--thumbs none\|cover\|all\|large`, `--hash none\|quick\|full`, `--whole`, `--no-scan` |
-| `kart scan [drive…]` | Rescan connected drives (all of them if none is given); `--thumbs` changes the preview setting |
-| `kart ls <drive>[:folder] [-r] [-l] [--json]` | List a folder from the catalog, even offline (`-r` = everything inside, `-l` = created / modified / taken dates, `--json` = every stored field) |
-| `kart search <query>` | Search every drive (`--limit N`, `--json`) |
-| `kart dupes` | Duplicate files across drives (see above) |
-| `kart open <drive>:<path>` | Open a file in its default app |
-| `kart label <drive> <new label>` | Rename (also updates the marker on the drive) |
-| `kart info <drive>` | Details; set `--location`, `--notes`, `--role`, `--auto-sync=false` |
-| `kart fav [add\|rm <drive>:<path> [note]]` | List or change favorites |
-| `kart watch [--sync]` | Print drives as they connect / disconnect (and sync them) |
-| `kart forget <drive>` | Remove from the catalog (the drive itself is not touched) |
+| `drive-atlas` | Interactive terminal UI (drives · files · preview) |
+| `drive-atlas gui` | The window app in your browser (`--no-browser`, `--addr`) |
+| `drive-atlas drives [--json]` | List catalogued drives (online/offline) and new connected ones |
+| `drive-atlas add <path>` | Register the drive containing `<path>` and scan it. Use `--label`, `--location`, `--role`, `--no-marker`, `--thumbs none\|cover\|all\|large`, `--hash none\|quick\|full`, `--whole`, `--no-scan` |
+| `drive-atlas scan [drive…]` | Rescan connected drives (all of them if none is given); `--thumbs` changes the preview setting |
+| `drive-atlas ls <drive>[:folder] [-r] [-l] [--json]` | List a folder from the catalog, even offline (`-r` = everything inside, `-l` = created / modified / taken dates, `--json` = every stored field) |
+| `drive-atlas search <query>` | Search every drive (`--limit N`, `--json`) |
+| `drive-atlas dupes` | Duplicate files across drives (see above) |
+| `drive-atlas open <drive>:<path>` | Open a file in its default app |
+| `drive-atlas label <drive> <new label>` | Rename (also updates the marker on the drive) |
+| `drive-atlas info <drive>` | Details; set `--location`, `--notes`, `--role`, `--auto-sync=false` |
+| `drive-atlas fav [add\|rm <drive>:<path> [note]]` | List or change favorites |
+| `drive-atlas watch [--sync]` | Print drives as they connect / disconnect (and sync them) |
+| `drive-atlas forget <drive>` | Remove from the catalog (the drive itself is not touched) |
 
 `<drive>` can be the label, the start of the label, or the drive ID.
 
-If `kart add` is given a folder instead of the drive root, only that folder is
+If `drive-atlas add` is given a folder instead of the drive root, only that folder is
 scanned. Add `--whole` to scan the entire drive.
 
 On this computer's own disk only your home folder and folders inside it can be
-added (`kart add ~`, `kart add ~/Pictures`). Each becomes its own entry,
+added (`drive-atlas add ~`, `drive-atlas add ~/Pictures`). Each becomes its own entry,
 shown as online on this computer only. `--whole` is refused there. In the
 window app use *+ A folder on this computer…*.
 
@@ -497,18 +504,18 @@ Every idea collected for this project so far, and where it stands.
 |---|---|
 | A portable tool for organising files, made for photographers | One small program per system, nothing else to install |
 | Runs on Windows, Linux and Mac | Downloads for all three, Intel/AMD and ARM |
-| A terminal version, with ideas from superfile | `kart`: drive list, file panel, preview with pictures, keyboard control |
-| A window version **and** a terminal version for each system | Drive Atlas window app + `kart`, sharing one catalog |
+| A terminal version, with ideas from superfile | `drive-atlas`: drive list, file panel, preview with pictures, keyboard control |
+| A window version **and** a terminal version for each system | Drive Atlas window app + `drive-atlas`, sharing one catalog |
 | Releases with downloads for each system | Built automatically for every version |
-| Recognise which external drive is connected | Hidden `.kart-id` file, fingerprint fallback, clone detection |
+| Recognise which external drive is connected | Hidden `.drive-atlas-id` file, fingerprint fallback, clone detection |
 | After unplugging, still see by label which drive has the files | Browse and search unplugged drives, with "last seen" and "kept at" |
-| Mark the drive; keep its file structure + one thumbnail of the first picture on the main computer | Hidden `.kart-id` file; full tree in the catalog; one cover per folder (from the middle of the folder) |
+| Mark the drive; keep its file structure + one thumbnail of the first picture on the main computer | Hidden `.drive-atlas-id` file; full tree in the catalog; one cover per folder (from the middle of the folder) |
 | Small image previews | In both versions, also while unplugged; large 1024 px option |
 | Open files in their usual apps | Plus *Show in folder* |
 | Photographers forget where they saved things | Search across all drives, favorites, drives overview |
 | Find duplicates | Exact duplicates across drives, unplugged ones included |
 | Search for files, file types and folders | Search syntax + quick filters (see above) |
-| A name for the app | Drive Atlas · Kartoteka (`kart`) |
+| A name for the app | Drive Atlas (`drive-atlas`) |
 | Don't show system partitions (e.g. `kubuntu_boot`); offer the home folder | Boot/EFI/recovery hidden; *This computer – home folder* and folders inside it |
 | Ideas from Offline Files: update when a drive is plugged in, drives overview, favorites | Auto-sync, overview with free space, favorites |
 | Store names, full paths, sizes, extensions, **creation dates**, modified dates and photo capture dates (as Offline Files does) | All kept in the catalog; creation dates since 1.3 – see [What is stored](#what-is-stored-for-every-file) |
@@ -530,7 +537,7 @@ Every idea collected for this project so far, and where it stands.
 | ~~Near-duplicates~~ **done in 0.4** (resized or re-exported copies) | Visual fingerprints; RAW+JPEG pairs treated as one |
 | ~~Offline Files: recognise what's in photos~~ **done in 0.8** (colour tags built in; objects with a local Ollama model) | On-device photo understanding ("dog", "sunset", also in Latvian), searchable while unplugged |
 | ~~Offline Files: system search integration~~ **done in 0.8** (HTML index pages the system search reads) | Find unplugged-drive files from Spotlight, Windows Search, KDE/GNOME search |
-| ~~LightCraft: per-folder stores~~ **done in 0.9** (XMP sidecars + .kartoteka.json folder stores) | XMP sidecars or a hidden per-folder store, relative paths so moved folders keep their metadata, conflict detection |
+| ~~LightCraft: per-folder stores~~ **done in 0.9** (XMP sidecars + .drive-atlas.json folder stores) | XMP sidecars or a hidden per-folder store, relative paths so moved folders keep their metadata, conflict detection |
 | ~~superfile: side-by-side panels~~ **done in 1.0** | Two file panels with copy, move and compare in the terminal UI |
 
 ### Other suggestions on the roadmap
@@ -561,12 +568,12 @@ the drive is unplugged.
 | Stored | Example | Search with | Shown in |
 |---|---|---|---|
 | Name | `IMG_0423.CR3` | any word: `IMG_0423` | everywhere |
-| Full path on the drive | `Clients/Smith/2024-06-14/IMG_0423.CR3` | words, `dir`, `drive:` | breadcrumbs, preview, `kart ls -r` |
-| Extension | `cr3` | `ext:cr3`, `type:raw` | `kart ls --json`, `kart search --json` |
+| Full path on the drive | `Clients/Smith/2024-06-14/IMG_0423.CR3` | words, `dir`, `drive:` | breadcrumbs, preview, `drive-atlas ls -r` |
+| Extension | `cr3` | `ext:cr3`, `type:raw` | `drive-atlas ls --json`, `drive-atlas search --json` |
 | Size | `41 MB` | `size>20mb` | everywhere |
-| **Creation date** | `2024-06-14 15:31` | `created:`, `created-after:`, `created-before:` | preview (*Created*), `kart ls -l`, JSON |
-| Modified date | `2024-06-20 09:02` | `modified:`, `modified-after:`, `modified-before:` | preview (*Modified*), `kart ls`, JSON |
-| Photo capture date (EXIF) | `2024-06-14 15:30` | `date:`, `after:`, `before:` | preview (*Taken*), `kart ls -l`, JSON |
+| **Creation date** | `2024-06-14 15:31` | `created:`, `created-after:`, `created-before:` | preview (*Created*), `drive-atlas ls -l`, JSON |
+| Modified date | `2024-06-20 09:02` | `modified:`, `modified-after:`, `modified-before:` | preview (*Modified*), `drive-atlas ls`, JSON |
+| Photo capture date (EXIF) | `2024-06-14 15:30` | `date:`, `after:`, `before:` | preview (*Taken*), `drive-atlas ls -l`, JSON |
 | Camera model (EXIF) | `Canon EOS R5` | `camera:r5` | preview, JSON |
 | Folders and their contents | 412 files, 9.8 GB | `dir` | folder cards, sizes |
 | Hashes (when computed) | SHA-256 | – | *Copies elsewhere*, duplicates |
@@ -576,10 +583,36 @@ Where the creation date comes from: Windows and macOS always record it. Linux
 reads it with `statx` (kernel 4.11+) on file systems that record it (ext4,
 btrfs, XFS, NTFS, exFAT). FAT camera cards and some network shares don't record
 it; those files simply have no creation date. Drives catalogued before 1.3 get
-their creation dates at the next sync or `kart scan`.
+their creation dates at the next sync or `drive-atlas scan`.
 
-`kart ls <drive>:<folder> -l` lists size, created, modified and taken dates;
-`kart ls … --json` gives every stored field.
+`drive-atlas ls <drive>:<folder> -l` lists size, created, modified and taken dates;
+`drive-atlas ls … --json` gives every stored field.
+
+## Names Drive Atlas uses
+
+Everything Drive Atlas creates or reads carries the name **drive-atlas**, so
+nothing mixes up with other programs.
+
+| What | Name |
+|---|---|
+| The program | `drive-atlas` (Windows window app: `drive-atlas-windows-amd64.exe`) |
+| Marker at the root of each catalogued drive (hidden) | `.drive-atlas-id` |
+| Folder store in a folder (hidden, optional) | `.drive-atlas.json` |
+| Half-written copies while copying, renaming or writing sidecars | `*.drive-atlas-part`, `*.drive-atlas-renaming` (removed when done) |
+| Encrypted backup file | `*.drive-atlas-backup` (`--format encrypted`) |
+| Catalog folder | `drive-atlas` in your settings folder (see below) |
+| Restored backups, desktop search pages | `Drive Atlas restore – …`, `Documents/Drive Atlas index` |
+| Settings from the environment | `DRIVE_ATLAS_HOME`, `DRIVE_ATLAS_BROWSER`, `DRIVE_ATLAS_BACKUP_PASSWORD`, `DRIVE_ATLAS_WP_SITE`, `DRIVE_ATLAS_WP_USER`, `DRIVE_ATLAS_WP_PASSWORD` |
+| Plugin programs | `drive-atlas-plugin-<name>` |
+| Linux menu entry and icon | `drive-atlas.desktop`, `drive-atlas.png`; Debian package `drive-atlas` |
+| macOS app | *Drive Atlas.app* (`lv.kangarooo.driveatlas`) |
+
+**Upgrading from before 1.4** (when the program was called `kart`): drives with
+the old `.kart-id` marker and folders with the old `.kartoteka.json` store are
+recognised, and the files are renamed to the new names the next time the
+drive is connected (where the drive can be written to). `KART_HOME` still
+works if `DRIVE_ATLAS_HOME` isn't set. Encrypted backups made before 1.4
+(`.kartbak`) can still be opened and restored. On Linux, `./install.sh` removes the old `~/.local/bin/kart`.
 
 ## Where the catalog lives
 
@@ -589,7 +622,7 @@ their creation dates at the next sync or `kart scan`.
 | macOS | `~/Library/Application Support/drive-atlas` |
 | Linux | `~/.config/drive-atlas` |
 
-Set `KART_HOME` to use another folder. You can put it in Dropbox or Syncthing to
+Set `DRIVE_ATLAS_HOME` to use another folder. You can put it in Dropbox or Syncthing to
 share one catalog between computers.
 
 Contents: `drives.json` (labels, identities), `files/<drive>.jsonl.gz` (one line
@@ -600,7 +633,7 @@ about 1–1.5 GB per 100 000 photos; large previews about 10 GB.
 ## Safety
 
 - Drive Atlas **never changes, moves or deletes** your files. The only thing it
-  writes to a drive is the small hidden `.kart-id` marker, and only when a
+  writes to a drive is the small hidden `.drive-atlas-id` marker, and only when a
   drive is added (skip it with `--no-marker`). Nothing is ever written to the
   computer's own disk except the catalog in its own folder.
 - Boot, EFI and recovery partitions are never shown or touched.
@@ -615,8 +648,8 @@ about 1–1.5 GB per 100 000 photos; large previews about 10 GB.
 
 ```sh
 go test ./...
-go build -o kart ./cmd/kart
-go build -o drive-atlas ./cmd/kart-gui
+go build -o drive-atlas ./cmd/drive-atlas
+go build -o drive-atlas ./cmd/drive-atlas-window
 packaging/build-release.sh <version>   # every download into dist/
 ```
 
@@ -625,11 +658,11 @@ image previews and window app are built in. That keeps builds reproducible and
 each program around 7 MB.
 
 ```
-cmd/kart          terminal app and command-line interface
-cmd/kart-gui      window app launcher (no console window on Windows)
+cmd/drive-atlas          terminal app and command-line interface
+cmd/drive-atlas-window      window app launcher (no console window on Windows)
 internal/web      the window app: local server + embedded page
 internal/catalog  on-disk catalog (drives, file lists, thumbnails, favorites, journal)
-internal/drives   volume listing per OS, .kart-id markers, fingerprints, home folders, watcher
+internal/drives   volume listing per OS, .drive-atlas-id markers, fingerprints, home folders, watcher
 internal/scan     walking drives, metadata, preview generation
 internal/media    file kinds, EXIF/TIFF reader, embedded RAW previews, resizing
 internal/dupes    staged duplicate detection across drives

@@ -102,7 +102,7 @@ func restoreTar(r io.Reader, home string, opt RestoreOptions) (RestoreResult, er
 			res.Errors = append(res.Errors, rel+": "+err.Error())
 			continue
 		}
-		tmp := dst + ".kart-part"
+		tmp := dst + ".drive-atlas-part"
 		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode)&0o777|0o600)
 		if err != nil {
 			res.Failed++

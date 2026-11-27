@@ -25,13 +25,28 @@ import (
 
 // Backup formats.
 const (
-	FormatFolder = "folder"  // plain copies in a folder: browsable anywhere, a damaged spot loses one file only
-	FormatTar    = "tar"     // one file, not compressed
-	FormatGzip   = "tar.gz"  // one file, gzip
-	FormatZstd   = "tar.zst" // one file, zstandard (needs the zstd program)
-	FormatBzip2  = "tar.bz2" // one file, bzip2 (writing needs the bzip2 program)
-	FormatVault  = "kartbak" // one file, compressed and encrypted with a password
+	FormatFolder = "folder"    // plain copies in a folder: browsable anywhere, a damaged spot loses one file only
+	FormatTar    = "tar"       // one file, not compressed
+	FormatGzip   = "tar.gz"    // one file, gzip
+	FormatZstd   = "tar.zst"   // one file, zstandard (needs the zstd program)
+	FormatBzip2  = "tar.bz2"   // one file, bzip2 (writing needs the bzip2 program)
+	FormatVault  = "encrypted" // one file, compressed and encrypted with a password
 )
+
+// VaultExt is the file extension of encrypted backups; LegacyVaultExt is
+// the one used before 1.4, still recognised when restoring.
+const (
+	VaultExt       = "drive-atlas-backup"
+	LegacyVaultExt = "kartbak"
+)
+
+// FileExt returns the file extension (without the dot) for a format.
+func FileExt(format string) string {
+	if format == FormatVault {
+		return VaultExt
+	}
+	return format
+}
 
 // FormatInfo explains a backup format.
 type FormatInfo struct {
@@ -46,7 +61,7 @@ var Formats = []FormatInfo{
 	{FormatGzip, "one .tar.gz file, compressed (gzip) – smaller, but a damaged spot can make the rest unreadable"},
 	{FormatZstd, "one .tar.zst file, compressed fast and small (needs the zstd program)"},
 	{FormatBzip2, "one .tar.bz2 file, compressed (needs the bzip2 program to write)"},
-	{FormatVault, "one .kartbak file, compressed and encrypted with a password – for online storage or drives others can read"},
+	{FormatVault, "one .drive-atlas-backup file, compressed and encrypted with a password – for online storage or drives others can read"},
 }
 
 // writeCloserCmd pipes data through an external compressor.
@@ -105,7 +120,7 @@ func BackupArchive(u Unique, dir, format, password string, progress func(done, t
 		return EncryptedResult{}, err
 	}
 	base := safe(host) + "-" + time.Now().Format("2006-01-02")
-	out := filepath.Join(dir, base+"."+format)
+	out := filepath.Join(dir, base+"."+FileExt(format))
 	for n := 2; exists(out); n++ {
 		out = filepath.Join(dir, fmt.Sprintf("%s-%d.%s", base, n, format))
 	}
@@ -164,10 +179,10 @@ func BackupArchive(u Unique, dir, format, password string, progress func(done, t
 	if err := os.Rename(out+".part", out); err != nil {
 		return fail(err)
 	}
-	how := "kart reinstall restore \"" + out + "\""
+	how := "drive-atlas reinstall restore \"" + out + "\""
 	_ = os.WriteFile(filepath.Join(dir, "README – Drive Atlas backup.txt"), []byte(
 		"Files here were saved by Drive Atlas before reinstalling a computer.\n"+
-			".kartbak files are encrypted: without the password they can't be read.\n"+
+			".drive-atlas-backup files are encrypted: without the password they can't be read.\n"+
 			".tar, .tar.gz, .tar.zst and .tar.bz2 files open with 7-Zip, PeaZip, The Unarchiver, Ark or tar.\n\n"+
 			"Restore (only puts back what is missing, checks every file):\n\n    "+how+"\n\n"+
 			"or in the window app: Protect → Backups. The checklist and the list of programs are inside.\n"), 0o644)
@@ -355,8 +370,12 @@ func formatOf(p string) string {
 	if !IsArchive(p) {
 		return FormatFolder
 	}
-	for _, f := range []string{FormatVault, FormatGzip, FormatZstd, FormatBzip2, FormatTar} {
-		if strings.HasSuffix(strings.ToLower(p), "."+f) {
+	low := strings.ToLower(p)
+	if strings.HasSuffix(low, "."+VaultExt) || strings.HasSuffix(low, "."+LegacyVaultExt) {
+		return FormatVault
+	}
+	for _, f := range []string{FormatGzip, FormatZstd, FormatBzip2, FormatTar} {
+		if strings.HasSuffix(low, "."+f) {
 			return f
 		}
 	}
@@ -472,7 +491,7 @@ func RestoreAny(backup, home string, opt RestoreOptions) (RestoreResult, error) 
 func restoreFolder(dir, home string, opt RestoreOptions) (RestoreResult, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 	if err != nil {
-		return RestoreResult{}, errors.New("no manifest.json there: give the folder made by `kart reinstall backup`")
+		return RestoreResult{}, errors.New("no manifest.json there: give the folder made by `drive-atlas reinstall backup`")
 	}
 	var man Manifest
 	if err := json.Unmarshal(b, &man); err != nil {

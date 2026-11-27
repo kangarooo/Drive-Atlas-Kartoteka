@@ -5,7 +5,7 @@ package drives
 import "errors"
 
 func listVolumes() ([]Volume, error) {
-	return nil, errors.New("listing drives is not supported on this OS yet; use `kart add <path>`")
+	return nil, errors.New("listing drives is not supported on this OS yet; use `drive-atlas add <path>`")
 }
 
 func hideFile(string) {}

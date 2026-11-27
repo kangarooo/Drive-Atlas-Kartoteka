@@ -380,7 +380,7 @@ func orderSteps(p ops.Plan) ops.Plan {
 			if done[i] {
 				continue
 			}
-			tmp := s.From + ".kart-renaming"
+			tmp := s.From + ".drive-atlas-renaming"
 			out = append(out, ops.Step{Op: ops.OpMove, Drive: s.Drive, From: s.From, To: tmp, Note: "temporary name while renaming"})
 			p.Steps[i].From = tmp
 			src[strings.ToLower(tmp)] = i

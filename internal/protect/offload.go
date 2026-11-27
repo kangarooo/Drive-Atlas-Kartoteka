@@ -248,7 +248,7 @@ func copyVerified(src, dst, sum string) (string, error) {
 	}
 	defer in.Close()
 	info, _ := in.Stat()
-	tmp := dst + ".kart-part"
+	tmp := dst + ".drive-atlas-part"
 	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return "", err

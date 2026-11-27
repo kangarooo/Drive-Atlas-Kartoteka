@@ -166,7 +166,7 @@ func Load(store *catalog.Store, id string) (Plan, error) {
 	if len(found) > 1 {
 		return Plan{}, fmt.Errorf("%q matches %d plans; give more of the ID", id, len(found))
 	}
-	return Plan{}, fmt.Errorf("no plan %q (see `kart plans`)", id)
+	return Plan{}, fmt.Errorf("no plan %q (see `drive-atlas plans`)", id)
 }
 
 // List returns all saved plans, newest first.
@@ -204,7 +204,7 @@ func Remove(store *catalog.Store, id string) error {
 		return err
 	}
 	if p.Counts()[Done] > 0 {
-		return errors.New("this plan has applied steps; undo it first (kart undo " + p.ID + ")")
+		return errors.New("this plan has applied steps; undo it first (drive-atlas undo " + p.ID + ")")
 	}
 	return os.Remove(filepath.Join(plansDir(store), p.ID+".json"))
 }
@@ -579,7 +579,7 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	tmp := dst + ".kart-part"
+	tmp := dst + ".drive-atlas-part"
 	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err

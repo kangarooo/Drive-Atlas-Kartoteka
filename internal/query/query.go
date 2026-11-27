@@ -1,4 +1,4 @@
-// Package query implements the search language used by `kart search` and
+// Package query implements the search language used by `drive-atlas search` and
 // the "/" search in the terminal UI.
 //
 //	smith wedding                 all words must appear in the path

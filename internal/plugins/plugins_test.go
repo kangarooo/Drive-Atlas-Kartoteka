@@ -12,8 +12,8 @@ import (
 func TestCommandsAndHooks(t *testing.T) {
 	home := t.TempDir()
 	os.MkdirAll(filepath.Join(home, "plugins"), 0o755)
-	os.WriteFile(filepath.Join(home, "plugins", "kart-hello"), []byte("#!/bin/sh\necho hi \"$KART_HOME\" \"$@\"\n"), 0o755)
-	os.WriteFile(filepath.Join(home, "plugins", "kart-notexec"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(home, "plugins", "drive-atlas-plugin-hello"), []byte("#!/bin/sh\necho hi \"$DRIVE_ATLAS_HOME\" \"$@\"\n"), 0o755)
+	os.WriteFile(filepath.Join(home, "plugins", "drive-atlas-plugin-notexec"), []byte("x"), 0o644)
 	path := os.Getenv("PATH")
 	t.Setenv("PATH", "/nonexistent") // only the catalog's plugins folder
 	ps := List(home)

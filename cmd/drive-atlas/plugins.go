@@ -19,12 +19,12 @@ func fireHooks(st *catalog.Store, event string, payload any) {
 
 func cmdPlugins(st *catalog.Store, args []string) error {
 	ps := plugins.List(st.Home)
-	fmt.Println(color("Command plugins", "\x1b[1m") + " (programs named kart-<name>; run as kart <name>)")
+	fmt.Println(color("Command plugins", "\x1b[1m") + " (programs named drive-atlas-plugin-<name>; run as drive-atlas <name>)")
 	if len(ps) == 0 {
 		fmt.Printf("  none – put programs in %s or on your PATH\n", filepath.Join(st.Home, "plugins"))
 	}
 	for _, p := range ps {
-		fmt.Printf("  kart %-16s %s\n", p.Name, p.Path)
+		fmt.Printf("  drive-atlas %-16s %s\n", p.Name, p.Path)
 	}
 	fmt.Println(color("\nHooks", "\x1b[1m") + " (programs run after an event, with the details as JSON on stdin)")
 	for _, ev := range plugins.Events {

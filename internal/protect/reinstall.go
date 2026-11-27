@@ -306,7 +306,7 @@ Also:
 [ ] Files on the desktop and in Downloads that you still need
 [ ] Program list: INSTALLED-PROGRAMS.txt in this folder
 
-Restore later with:  kart reinstall restore "<this folder>"
+Restore later with:  drive-atlas reinstall restore "<this folder>"
 `)
 	return b.String()
 }

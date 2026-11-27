@@ -5,8 +5,8 @@
   <key>CFBundleName</key><string>Drive Atlas</string>
   <key>CFBundleDisplayName</key><string>Drive Atlas</string>
   <key>CFBundleIdentifier</key><string>lv.kangarooo.driveatlas</string>
-  <key>CFBundleExecutable</key><string>DriveAtlas</string>
-  <key>CFBundleIconFile</key><string>DriveAtlas</string>
+  <key>CFBundleExecutable</key><string>drive-atlas</string>
+  <key>CFBundleIconFile</key><string>drive-atlas</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>VERSION</string>
   <key>CFBundleVersion</key><string>VERSION</string>

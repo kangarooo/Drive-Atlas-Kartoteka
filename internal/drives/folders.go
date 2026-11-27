@@ -13,7 +13,7 @@ import (
 // Folders on this computer's own disk.
 //
 // The system disk (and a separate /home partition) is never catalogued as a
-// whole and never gets a .kart-id marker. Instead the home folder, or any
+// whole and never gets a .drive-atlas-id marker. Instead the home folder, or any
 // folder inside it, is catalogued as its own entry: a catalog.Drive with
 // Folder set to the folder's absolute path. Each such folder has its own ID,
 // so ~ and ~/Pictures can both be catalogued without replacing each other,

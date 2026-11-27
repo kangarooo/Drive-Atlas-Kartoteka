@@ -83,9 +83,9 @@ func savePlans(st *catalog.Store, ps []ops.Plan) error {
 		}
 		fmt.Printf("Saved plan %s: %s (%d steps)\n", color(p.ID, "\x1b[1m"), p.Title, len(p.Steps))
 	}
-	fmt.Println("\nLook at it:      kart plan <id>")
-	fmt.Println("Try it safely:   kart apply <id> --dry-run")
-	fmt.Println("Do it:           kart apply <id>      (undo any time: kart undo <id>)")
+	fmt.Println("\nLook at it:      drive-atlas plan <id>")
+	fmt.Println("Try it safely:   drive-atlas apply <id> --dry-run")
+	fmt.Println("Do it:           drive-atlas apply <id>      (undo any time: drive-atlas undo <id>)")
 	return nil
 }
 
@@ -143,8 +143,8 @@ func cmdVersions(st *catalog.Store, args []string) error {
 		return err
 	}
 	if idx == nil {
-		fmt.Println("\nCompare two versions:  kart diff <drive>:<path> <drive>:<path>")
-		fmt.Println("Rename older versions: kart versions --plan <number> [--collect]")
+		fmt.Println("\nCompare two versions:  drive-atlas diff <drive>:<path> <drive>:<path>")
+		fmt.Println("Rename older versions: drive-atlas versions --plan <number> [--collect]")
 		return nil
 	}
 	mode := versions.RenameInPlace
@@ -197,7 +197,7 @@ func cmdDiff(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return errors.New("usage: kart diff <drive>:<path> <drive>:<path>   (or two file paths)")
+		return errors.New("usage: drive-atlas diff <drive>:<path> <drive>:<path>   (or two file paths)")
 	}
 	roots, err := ops.ConnectedRoots(st)
 	if err != nil {
@@ -324,7 +324,7 @@ func cmdFolders(st *catalog.Store, args []string) error {
 		return err
 	}
 	if idx == nil {
-		fmt.Println("Bring missing files into the best folder: kart folders --plan <number>")
+		fmt.Println("Bring missing files into the best folder: drive-atlas folders --plan <number>")
 		return nil
 	}
 	var ps []ops.Plan
@@ -375,7 +375,7 @@ func cmdFlatten(st *catalog.Store, args []string) error {
 	}
 	if idx == nil {
 		fmt.Println("\nFolders other programs rely on (DCIM, Lightroom, .git, RAW/Edited/Export) are never flattened.")
-		fmt.Println("Make a plan: kart flatten --plan <number>   (or --plan all)")
+		fmt.Println("Make a plan: drive-atlas flatten --plan <number>   (or --plan all)")
 		return nil
 	}
 	var ps []ops.Plan
@@ -422,7 +422,7 @@ func cmdSimilar(st *catalog.Store, args []string) error {
 	}
 	if len(gs) == 0 {
 		fmt.Println("No similar photos found. Photos on unplugged drives are compared only if they")
-		fmt.Println("were read before (scan with --thumbs all, or run kart similar while connected).")
+		fmt.Println("were read before (scan with --thumbs all, or run drive-atlas similar while connected).")
 		return nil
 	}
 	for i, g := range gs {
@@ -522,7 +522,7 @@ func cmdPlans(st *catalog.Store, args []string) error {
 		return printJSON(ps)
 	}
 	if len(ps) == 0 {
-		fmt.Println("No plans yet. Make one with kart versions/folders/flatten --plan <number>.")
+		fmt.Println("No plans yet. Make one with drive-atlas versions/folders/flatten --plan <number>.")
 		return nil
 	}
 	for _, p := range ps {
@@ -541,7 +541,7 @@ func cmdPlans(st *catalog.Store, args []string) error {
 func cmdPlan(st *catalog.Store, args []string) error {
 	if len(args) >= 1 && (args[0] == "rm" || args[0] == "remove" || args[0] == "delete") {
 		if len(args) != 2 {
-			return errors.New("usage: kart plan rm <id>")
+			return errors.New("usage: drive-atlas plan rm <id>")
 		}
 		if err := ops.Remove(st, args[1]); err != nil {
 			return err
@@ -550,7 +550,7 @@ func cmdPlan(st *catalog.Store, args []string) error {
 		return nil
 	}
 	if len(args) != 1 {
-		return errors.New("usage: kart plan <id>   ·   kart plan rm <id>")
+		return errors.New("usage: drive-atlas plan <id>   ·   drive-atlas plan rm <id>")
 	}
 	p, err := ops.Load(st, args[0])
 	if err != nil {
@@ -583,7 +583,7 @@ func cmdApply(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: kart apply <plan id> [--dry-run] [--force]")
+		return errors.New("usage: drive-atlas apply <plan id> [--dry-run] [--force]")
 	}
 	p, err := ops.Load(st, pos[0])
 	if err != nil {
@@ -613,16 +613,16 @@ func cmdApply(st *catalog.Store, args []string) error {
 	if res.Done > 0 {
 		fireHooks(st, "plan-applied", map[string]any{"plan": p.ID, "kind": p.Kind, "title": p.Title, "done": res.Done, "waiting": res.Waiting, "failed": res.Failed})
 	}
-	fmt.Printf("\n%d done, %d waiting for a drive, %d failed. Undo with: kart undo %s\n", res.Done, res.Waiting, res.Failed, p.ID)
+	fmt.Printf("\n%d done, %d waiting for a drive, %d failed. Undo with: drive-atlas undo %s\n", res.Done, res.Waiting, res.Failed, p.ID)
 	if res.Waiting > 0 {
-		fmt.Println("Connect the missing drives and run kart apply " + p.ID + " again to finish.")
+		fmt.Println("Connect the missing drives and run drive-atlas apply " + p.ID + " again to finish.")
 	}
 	return nil
 }
 
 func cmdUndo(st *catalog.Store, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: kart undo <plan id>")
+		return errors.New("usage: drive-atlas undo <plan id>")
 	}
 	p, err := ops.Load(st, args[0])
 	if err != nil {

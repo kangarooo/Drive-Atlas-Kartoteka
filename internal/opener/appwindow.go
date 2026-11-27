@@ -39,7 +39,7 @@ func appBrowsers() []string {
 
 // FindAppBrowser returns a browser that can open an app window, or "".
 func FindAppBrowser() string {
-	if os.Getenv("KART_BROWSER") == "default" {
+	if os.Getenv("DRIVE_ATLAS_BROWSER") == "default" {
 		return ""
 	}
 	for _, b := range appBrowsers() {

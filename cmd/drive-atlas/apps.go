@@ -39,7 +39,7 @@ func cmdRate(st *catalog.Store, args []string) error {
 		return err
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("usage: kart rate <drive>:<photo> <0-5|x> [--label green]")
+		return errors.New("usage: drive-atlas rate <drive>:<photo> <0-5|x> [--label green]")
 	}
 	var rating *int
 	if len(pos) == 2 {
@@ -81,14 +81,14 @@ func cmdRate(st *catalog.Store, args []string) error {
 	if res.Written {
 		fmt.Printf(" · saved in %s\n", res.Sidecar)
 	} else {
-		fmt.Printf(" · the drive is unplugged: written to the XMP sidecar when it is connected (kart cull sync)\n")
+		fmt.Printf(" · the drive is unplugged: written to the XMP sidecar when it is connected (drive-atlas cull sync)\n")
 	}
 	return nil
 }
 
 func cmdCull(st *catalog.Store, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: kart cull sync · kart cull sessions · kart cull undo [session]\nRate in the window app (Browse → Cull) or with kart rate")
+		return errors.New("usage: drive-atlas cull sync · drive-atlas cull sessions · drive-atlas cull undo [session]\nRate in the window app (Browse → Cull) or with drive-atlas rate")
 	}
 	roots, err := ops.ConnectedRoots(st)
 	if err != nil {
@@ -176,19 +176,19 @@ func cmdLightroom(st *catalog.Store, args []string) error {
 			fmt.Printf("  %d folders on drives not in Drive Atlas, e.g. %s\n", len(k.Unmapped), k.Unmapped[0])
 		}
 	}
-	fmt.Println("\nPlans that would move these folders outside Lightroom are stopped (kart apply --force to do it anyway).")
+	fmt.Println("\nPlans that would move these folders outside Lightroom are stopped (drive-atlas apply --force to do it anyway).")
 	return nil
 }
 
 func cmdFolderStore(st *catalog.Store, args []string) error {
 	if len(args) == 0 || args[0] != "write" {
-		return errors.New("usage: kart folder-store write <drive>:<folder> [-r]\n(scans read the stores; files changed since are reported)")
+		return errors.New("usage: drive-atlas folder-store write <drive>:<folder> [-r]\n(scans read the stores; files changed since are reported)")
 	}
 	fs := flag.NewFlagSet("folder-store", flag.ContinueOnError)
 	rec := fs.Bool("r", false, "also sub-folders")
 	pos, err := parseFlags(fs, args[1:])
 	if err != nil || len(pos) != 1 {
-		return errors.New("usage: kart folder-store write <drive>:<folder> [-r]")
+		return errors.New("usage: drive-atlas folder-store write <drive>:<folder> [-r]")
 	}
 	d, folder, err := driveFolder(st, pos[0])
 	if err != nil {

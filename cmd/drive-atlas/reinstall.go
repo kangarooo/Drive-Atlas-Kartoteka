@@ -21,10 +21,10 @@ import (
 )
 
 const reinstallUsage = `usage:
-  kart reinstall check [--all]
-  kart reinstall backup --to <drive>:<folder> [--all] [--format folder|tar|tar.gz|tar.zst|tar.bz2|kartbak]
-  kart reinstall backup --rclone <remote>:<path> [--all]        (encrypted, then uploaded)
-  kart reinstall restore <backup folder or file> [--only Documents,.ssh] [--to <folder>] [--accept-edited]`
+  drive-atlas reinstall check [--all]
+  drive-atlas reinstall backup --to <drive>:<folder> [--all] [--format folder|tar|tar.gz|tar.zst|tar.bz2|encrypted]
+  drive-atlas reinstall backup --rclone <remote>:<path> [--all]  (encrypted, then uploaded)
+  drive-atlas reinstall restore <backup folder or file> [--only Documents,.ssh] [--to <folder>] [--accept-edited]`
 
 func cmdReinstall(st *catalog.Store, args []string) error {
 	if len(args) == 0 {
@@ -44,15 +44,15 @@ func cmdReinstall(st *catalog.Store, args []string) error {
 	fs := flag.NewFlagSet("reinstall "+args[0], flag.ContinueOnError)
 	all := fs.Bool("all", false, "all user files (caches excepted), not only those no other drive has")
 	to := fs.String("to", "", "where: <drive>:<folder> on another drive")
-	fmtName := fs.String("format", "folder", "folder (plain copies), tar, tar.gz, tar.zst, tar.bz2 or kartbak (encrypted)")
-	encrypt := fs.Bool("encrypt", false, "same as --format kartbak")
+	fmtName := fs.String("format", "folder", "folder (plain copies), tar, tar.gz, tar.zst, tar.bz2 or encrypted (encrypted)")
+	encrypt := fs.Bool("encrypt", false, "same as --format encrypted")
 	remote := fs.String("rclone", "", "upload to online storage, e.g. b2:backups (encrypted unless --format says otherwise)")
 	if _, err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
 	hd, ok := protect.HomeEntry(st, home)
 	if !ok {
-		return errors.New("your home folder isn't catalogued yet: run  kart add ~  first (this takes a while once)")
+		return errors.New("your home folder isn't catalogued yet: run  drive-atlas add ~  first (this takes a while once)")
 	}
 	u, err := protect.Select(st, hd, protect.SelectOptions{All: *all})
 	if err != nil {
@@ -92,7 +92,7 @@ func cmdReinstall(st *catalog.Store, args []string) error {
 		printErrors(res.Errors)
 		fmt.Printf("✔ %d files copied (%s), %d already there, %d failed → %s\n", res.Copied, format.Size(res.Bytes), res.Present, res.Failed, res.Folder)
 		fmt.Println("Plain copies: you can open them in any file manager. Read CHECKLIST.txt there before you reinstall.")
-		fmt.Println("Restore with:  kart reinstall restore \"" + res.Folder + "\"")
+		fmt.Println("Restore with:  drive-atlas reinstall restore \"" + res.Folder + "\"")
 		return nil
 	}
 	return reinstallArchive(st, u, hd.ID, *to, *remote, f)
@@ -188,8 +188,8 @@ func printCheck(u protect.Unique, hd catalog.Drive) {
 	for _, f := range protect.Formats {
 		fmt.Printf("  --format %-8s %s\n", f.ID, f.Note)
 	}
-	fmt.Println("  kart reinstall backup --to <drive>:<folder> [--format …] [--all]   ·   online: --rclone <remote>:<path>")
-	fmt.Printf("  (rescan the home folder first for an up-to-date list: kart scan %q)\n", hd.Label)
+	fmt.Println("  drive-atlas reinstall backup --to <drive>:<folder> [--format …] [--all]   ·   online: --rclone <remote>:<path>")
+	fmt.Printf("  (rescan the home folder first for an up-to-date list: drive-atlas scan %q)\n", hd.Label)
 }
 
 // reinstallArchive writes a single-file backup to a drive or, with an
@@ -240,7 +240,7 @@ func reinstallArchive(st *catalog.Store, u protect.Unique, homeID, to, remote, f
 	printErrors(res.Errors)
 	fmt.Printf("✔ %d files (%s) into %s · %d failed\n", res.Files, format.Size(res.Bytes), res.File, res.Failed)
 	if remote == "" {
-		fmt.Println("Look inside:  kart backup ls \"" + res.File + "\"   ·   restore after reinstalling:  kart reinstall restore \"" + res.File + "\"")
+		fmt.Println("Look inside:  drive-atlas backup ls \"" + res.File + "\"   ·   restore after reinstalling:  drive-atlas reinstall restore \"" + res.File + "\"")
 		return nil
 	}
 	fmt.Println("Uploading with rclone to " + remote + " …")
@@ -250,7 +250,7 @@ func reinstallArchive(st *catalog.Store, u protect.Unique, homeID, to, remote, f
 	if to == "" {
 		_ = os.Remove(res.File)
 	}
-	fmt.Println("✔ Uploaded. After reinstalling, download it (rclone copy " + remote + "/" + filepath.Base(res.File) + " .) and run: kart reinstall restore <file>")
+	fmt.Println("✔ Uploaded. After reinstalling, download it (rclone copy " + remote + "/" + filepath.Base(res.File) + " .) and run: drive-atlas reinstall restore <file>")
 	return nil
 }
 
@@ -306,13 +306,13 @@ func reinstallRestore(st *catalog.Store, home string, args []string) error {
 
 func cmdBackup(st *catalog.Store, args []string) error {
 	if len(args) < 2 || args[0] != "ls" && args[0] != "show" {
-		return errors.New("usage: kart backup ls <backup> [folder] · kart backup show <backup>   (backups made by kart reinstall backup)")
+		return errors.New("usage: drive-atlas backup ls <backup> [folder] · drive-atlas backup show <backup>   (backups made by drive-atlas reinstall backup)")
 	}
 	src, err := drives.ExpandPath(args[1])
 	if err != nil {
 		return err
 	}
-	info, err := protect.Inspect(src, os.Getenv("KART_BACKUP_PASSWORD"))
+	info, err := protect.Inspect(src, os.Getenv("DRIVE_ATLAS_BACKUP_PASSWORD"))
 	if errors.Is(err, protect.ErrNeedPassword) {
 		pw, perr := backupPassword(false)
 		if perr != nil {
@@ -389,7 +389,7 @@ func cmdBackup(st *catalog.Store, args []string) error {
 		fmt.Println("  (nothing here)")
 	}
 	where := "your home folder"
-	fmt.Printf("\nRestore a part:  kart reinstall restore \"%s\" --only %q   (into %s; files already there are left alone)\n", src, path.Join(dir, "<name>"), where)
+	fmt.Printf("\nRestore a part:  drive-atlas reinstall restore \"%s\" --only %q   (into %s; files already there are left alone)\n", src, path.Join(dir, "<name>"), where)
 	return nil
 }
 
@@ -397,11 +397,11 @@ func cmdBackup(st *catalog.Store, args []string) error {
 
 func cmdImage(st *catalog.Store, args []string) error {
 	usage := errors.New(`usage:
-  kart image mount <file.img|.dd>          open a disk image read-only; its partitions appear as drives
-  kart image unmount <device>             close it again (device as printed by mount)
-  kart image unpack <file.img.gz|.bz2|.zst> [--to <folder>]
-  kart image homes <mounted volume>       user folders found on an old disk or image
-  kart image import <old home folder> [--only Documents,.ssh] [--dry-run]
+  drive-atlas image mount <file.img|.dd>  open a disk image read-only; its partitions appear as drives
+  drive-atlas image unmount <device>  close it again (device as printed by mount)
+  drive-atlas image unpack <file.img.gz|.bz2|.zst> [--to <folder>]
+  drive-atlas image homes <mounted volume>  user folders found on an old disk or image
+  drive-atlas image import <old home folder> [--only Documents,.ssh] [--dry-run]
                                           copy what's missing into your home folder (never overwrites)`)
 	if len(args) < 2 {
 		return usage
@@ -416,10 +416,10 @@ func cmdImage(st *catalog.Store, args []string) error {
 		for _, v := range m.Volumes {
 			fmt.Println("  partition mounted at " + v)
 			for _, h := range protect.FindHomes(v) {
-				fmt.Printf("    user folder: %s (%s)  →  kart image import %q --dry-run\n", h.User, h.OS, h.Path)
+				fmt.Printf("    user folder: %s (%s)  →  drive-atlas image import %q --dry-run\n", h.User, h.OS, h.Path)
 			}
 		}
-		fmt.Println("Browse or catalogue it like any drive (kart drives, kart add <mount>). Close it with:  kart image unmount " + m.Device)
+		fmt.Println("Browse or catalogue it like any drive (drive-atlas drives, drive-atlas add <mount>). Close it with:  drive-atlas image unmount " + m.Device)
 		return nil
 	case "unmount", "umount":
 		if err := protect.UnmountImage(protect.Mounted{Device: args[1], Image: args[1]}); err != nil {
@@ -442,7 +442,7 @@ func cmdImage(st *catalog.Store, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println("✔ unpacked to " + out + " – open it with: kart image mount \"" + out + "\"")
+		fmt.Println("✔ unpacked to " + out + " – open it with: drive-atlas image mount \"" + out + "\"")
 		return nil
 	case "homes":
 		hs := protect.FindHomes(args[1])

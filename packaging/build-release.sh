@@ -1,8 +1,14 @@
 #!/bin/sh
-# Builds every download for a release into dist/:
-#   terminal:  kart-<os>-<arch>[.exe]
-#   window app: DriveAtlas-windows-<arch>.exe, DriveAtlas-macos-<arch>.zip,
-#               DriveAtlas-linux-<arch>.tar.gz (app + terminal + menu entry)
+# Builds every download for a release into dist/. Everything is named
+# drive-atlas:
+#   drive-atlas-windows-<arch>.exe           window app (double-click)
+#   drive-atlas-terminal-windows-<arch>.exe  terminal version for Windows
+#   drive-atlas-macos-<arch>.zip             "Drive Atlas.app"
+#   drive-atlas-macos-<arch>                 the same program for the Terminal
+#   drive-atlas-linux-<arch>                 one program: terminal UI in a terminal,
+#                                            window app when started from the desktop
+#   drive-atlas-linux-<arch>.tar.gz          that program + menu entry + installer
+#   drive-atlas_<version>_<arch>.deb         Debian / Ubuntu / Mint package
 # Usage: packaging/build-release.sh <version>
 set -e
 VERSION="${1:-dev}"
@@ -11,37 +17,36 @@ rm -rf dist && mkdir -p dist
 LD="-s -w -X main.Version=$VERSION"
 export CGO_ENABLED=0
 
-for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-  os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=.exe
-  GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$LD" -o "dist/kart-$os-$arch$ext" ./cmd/kart
-done
-
-# Windows: no console window.
 for arch in amd64 arm64; do
+  # Linux and macOS: one program for both (no terminal → window app).
+  GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$LD" -o "dist/drive-atlas-linux-$arch" ./cmd/drive-atlas
+  GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "$LD" -o "dist/drive-atlas-macos-$arch" ./cmd/drive-atlas
+  # Windows needs two: the window app must not open a console window.
   GOOS=windows GOARCH=$arch go build -trimpath -ldflags "$LD -H=windowsgui" \
-    -o "dist/DriveAtlas-windows-$arch.exe" ./cmd/kart-gui
+    -o "dist/drive-atlas-windows-$arch.exe" ./cmd/drive-atlas-window
+  GOOS=windows GOARCH=$arch go build -trimpath -ldflags "$LD" \
+    -o "dist/drive-atlas-terminal-windows-$arch.exe" ./cmd/drive-atlas
 done
 
 # macOS: a real .app bundle, zipped.
 for arch in amd64 arm64; do
   tmp=$(mktemp -d); app="$tmp/Drive Atlas.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-  GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "$LD" -o "$app/Contents/MacOS/DriveAtlas" ./cmd/kart-gui
+  GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "$LD" -o "$app/Contents/MacOS/drive-atlas" ./cmd/drive-atlas-window
   sed "s/VERSION/${VERSION#v}/g" packaging/Info.plist > "$app/Contents/Info.plist"
-  cp packaging/DriveAtlas.icns "$app/Contents/Resources/DriveAtlas.icns"
+  cp packaging/drive-atlas.icns "$app/Contents/Resources/drive-atlas.icns"
   printf 'APPL????' > "$app/Contents/PkgInfo"
-  (cd "$tmp" && zip -qry "$OLDPWD/dist/DriveAtlas-macos-$arch.zip" "Drive Atlas.app")
+  (cd "$tmp" && zip -qry "$OLDPWD/dist/drive-atlas-macos-$arch.zip" "Drive Atlas.app")
   rm -rf "$tmp"
 done
 
-# Linux: window app + terminal version + menu entry + installer.
+# Linux: program + menu entry + installer.
 for arch in amd64 arm64; do
-  tmp=$(mktemp -d); dir="$tmp/DriveAtlas-linux-$arch"; mkdir -p "$dir"
-  GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$LD" -o "$dir/drive-atlas" ./cmd/kart-gui
-  cp "dist/kart-linux-$arch" "$dir/kart"
+  tmp=$(mktemp -d); dir="$tmp/drive-atlas-linux-$arch"; mkdir -p "$dir"
+  cp "dist/drive-atlas-linux-$arch" "$dir/drive-atlas"
   cp packaging/drive-atlas.desktop packaging/drive-atlas.png packaging/install.sh "$dir/"
-  printf 'Drive Atlas %s\n\nWindow app:   ./drive-atlas   (or run ./install.sh to add it to your menu)\nTerminal app: ./kart\n' "$VERSION" > "$dir/README.txt"
-  tar -C "$tmp" -czf "dist/DriveAtlas-linux-$arch.tar.gz" "DriveAtlas-linux-$arch"
+  printf 'Drive Atlas %s\n\n./install.sh       adds Drive Atlas to your applications menu and drive-atlas to ~/.local/bin\n./drive-atlas      in a terminal: the terminal version\n./drive-atlas gui  the window app\n' "$VERSION" > "$dir/README.txt"
+  tar -C "$tmp" -czf "dist/drive-atlas-linux-$arch.tar.gz" "drive-atlas-linux-$arch"
   rm -rf "$tmp"
 done
 
@@ -52,9 +57,7 @@ if command -v dpkg-deb >/dev/null 2>&1; then
   for arch in amd64 arm64; do
     tmp=$(mktemp -d); root="$tmp/pkg"
     mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/icons/hicolor/256x256/apps" "$root/usr/share/doc/drive-atlas"
-    GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$LD" -o "$root/usr/bin/drive-atlas" ./cmd/kart-gui
-    cp "dist/kart-linux-$arch" "$root/usr/bin/kart"
-    chmod 755 "$root/usr/bin/drive-atlas" "$root/usr/bin/kart"
+    install -m 755 "dist/drive-atlas-linux-$arch" "$root/usr/bin/drive-atlas"
     install -m 644 packaging/drive-atlas.desktop "$root/usr/share/applications/drive-atlas.desktop"
     install -m 644 packaging/drive-atlas.png "$root/usr/share/icons/hicolor/256x256/apps/drive-atlas.png"
     install -m 644 LICENSE "$root/usr/share/doc/drive-atlas/copyright"
@@ -67,10 +70,11 @@ Architecture: $arch
 Maintainer: Drive Atlas <https://github.com/kangarooo/Drive-Atlas-Kartoteka>
 Homepage: https://github.com/kangarooo/Drive-Atlas-Kartoteka
 Suggests: smartmontools, rclone
-Description: card index for all your drives (Kartoteka)
+Description: card index for all your drives
  Catalogues every drive you plug in – files, folders and photo previews –
- so you can browse and search them even when they are unplugged. Window app
- (drive-atlas) and terminal version (kart).
+ so you can browse and search them even when they are unplugged. One
+ program, drive-atlas: the window app from the applications menu, the
+ terminal version in a terminal.
 CTRL
     chmod -R go-w "$root"
     dpkg-deb --root-owner-group --build "$root" "dist/drive-atlas_${V}_${arch}.deb" >/dev/null

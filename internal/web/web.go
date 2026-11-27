@@ -228,7 +228,7 @@ func existingInstance(p string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	req.Header.Set("X-Kart-Token", inst.Token)
+	req.Header.Set("X-Drive-Atlas-Token", inst.Token)
 	cl := &http.Client{Timeout: 1500 * time.Millisecond}
 	resp, err := cl.Do(req)
 	if err != nil {
@@ -307,9 +307,9 @@ func (s *server) guard(h http.HandlerFunc) http.Handler {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		tok := r.Header.Get("X-Kart-Token")
+		tok := r.Header.Get("X-Drive-Atlas-Token")
 		if tok == "" {
-			if c, err := r.Cookie("kart"); err == nil && r.Method == http.MethodGet {
+			if c, err := r.Cookie("drive-atlas"); err == nil && r.Method == http.MethodGet {
 				tok = c.Value // <img> requests carry the cookie only
 			}
 		}
@@ -336,13 +336,13 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "this link has expired – start Drive Atlas again", http.StatusForbidden)
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: "kart", Value: s.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, &http.Cookie{Name: "drive-atlas", Value: s.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	c, err := r.Cookie("kart")
+	c, err := r.Cookie("drive-atlas")
 	if err != nil || c.Value != s.token {
-		http.Error(w, "open Drive Atlas from its app icon or `kart gui`", http.StatusForbidden)
+		http.Error(w, "open Drive Atlas from its app icon or `drive-atlas gui`", http.StatusForbidden)
 		return
 	}
 	b, _ := static.ReadFile("static/index.html")

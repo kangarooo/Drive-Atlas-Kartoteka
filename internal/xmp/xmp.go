@@ -183,7 +183,7 @@ func Write(photo string, m Meta) (string, string, error) {
 	if err != nil {
 		return p, string(old), err
 	}
-	tmp := p + ".kart-part"
+	tmp := p + ".drive-atlas-part"
 	if err := os.WriteFile(tmp, []byte(s), 0o644); err != nil {
 		return p, string(old), err
 	}

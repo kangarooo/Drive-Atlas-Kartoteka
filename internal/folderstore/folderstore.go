@@ -1,11 +1,11 @@
-// Package folderstore keeps a small hidden file, .kartoteka.json, in a
+// Package folderstore keeps a small hidden file, .drive-atlas.json, in a
 // folder: the ratings, labels and photo words of its files, keyed by file
 // name. Because it lives inside the folder, the information travels with it
 // – moved, renamed, copied to another drive or opened on another computer,
 // the folder keeps it. The store also remembers each file's size and date,
 // so a file changed by another program since is noticed.
 //
-// Stores are written only when asked (kart folder-store write); scans read
+// Stores are written only when asked (drive-atlas folder-store write); scans read
 // them.
 package folderstore
 
@@ -24,7 +24,14 @@ import (
 )
 
 // Name of the store file in each folder.
-const Name = ".kartoteka.json"
+const Name = ".drive-atlas.json"
+
+// LegacyName is the store's name before 1.4 (".kartoteka.json"). Scans
+// still read it and rename it to Name.
+const LegacyName = ".kartoteka.json"
+
+// IsStore reports whether a file name is a folder store (new or old name).
+func IsStore(name string) bool { return name == Name || name == LegacyName }
 
 // File is what the store keeps for one file.
 type File struct {
@@ -35,7 +42,7 @@ type File struct {
 	Tags    string `json:"tags,omitempty"`
 }
 
-// Store is the content of a .kartoteka.json file.
+// Store is the content of a .drive-atlas.json file.
 type Store struct {
 	Tool    string          `json:"tool"`
 	Version int             `json:"version"`
@@ -60,7 +67,7 @@ func Write(store *catalog.Store, driveID, root, folder string, recursive bool) (
 	folder = strings.Trim(folder, "/")
 	byDir := map[string]map[string]File{}
 	for _, e := range es {
-		if e.IsDir || e.Name() == Name {
+		if e.IsDir || IsStore(e.Name()) {
 			continue
 		}
 		dir := e.Dir()
@@ -93,7 +100,7 @@ func Write(store *catalog.Store, driveID, root, folder string, recursive bool) (
 			return res, err
 		}
 		p := filepath.Join(root, filepath.FromSlash(dir), Name)
-		tmp := p + ".kart-part"
+		tmp := p + ".drive-atlas-part"
 		if err := os.WriteFile(tmp, b, 0o644); err != nil {
 			return res, err
 		}
@@ -102,6 +109,7 @@ func Write(store *catalog.Store, driveID, root, folder string, recursive bool) (
 			return res, err
 		}
 		hide(p)
+		_ = os.Remove(filepath.Join(filepath.Dir(p), LegacyName)) // the old name, from before 1.4
 		res.Folders++
 		res.Files += len(s.Files)
 	}
@@ -124,12 +132,19 @@ type Conflict struct {
 func Import(root string, entries []catalog.Entry) []Conflict {
 	stores := map[string]Store{}
 	for _, e := range entries {
-		if e.IsDir || e.Name() != Name {
+		if e.IsDir || !IsStore(e.Name()) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(e.Path)))
+		p := filepath.Join(root, filepath.FromSlash(e.Path))
+		b, err := os.ReadFile(p)
 		if err != nil {
 			continue
+		}
+		if e.Name() == LegacyName {
+			newP := filepath.Join(filepath.Dir(p), Name)
+			if _, err := os.Stat(newP); os.IsNotExist(err) {
+				_ = os.Rename(p, newP)
+			}
 		}
 		var s Store
 		if json.Unmarshal(b, &s) == nil && s.Files != nil {

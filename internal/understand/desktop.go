@@ -120,7 +120,7 @@ func WriteDesktopIndex(store *catalog.Store, dir string) (IndexResult, error) {
 }
 
 func readme() string {
-	s := "This folder is made by Drive Atlas (kart index-desktop). Each page lists the files of one folder on one\n" +
+	s := "This folder is made by Drive Atlas (drive-atlas index-desktop). Each page lists the files of one folder on one\n" +
 		"drive, so your computer's search can find files on drives that are unplugged. It is rebuilt each time;\n" +
 		"you can delete it at any time.\n"
 	if runtime.GOOS == "windows" {

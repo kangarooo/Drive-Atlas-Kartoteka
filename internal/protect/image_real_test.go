@@ -8,11 +8,11 @@ import (
 
 // TestRealImage opens a real disk image with the system's tools. CI makes
 // the image (ext4 on Linux, FAT32 on macOS, NTFS VHDX on Windows) and sets
-// KART_IMAGE_TEST to its path and KART_IMAGE_USER to the user folder in it.
+// DRIVE_ATLAS_IMAGE_TEST to its path and DRIVE_ATLAS_IMAGE_USER to the user folder in it.
 func TestRealImage(t *testing.T) {
-	img := os.Getenv("KART_IMAGE_TEST")
+	img := os.Getenv("DRIVE_ATLAS_IMAGE_TEST")
 	if img == "" {
-		t.Skip("set KART_IMAGE_TEST (done in CI)")
+		t.Skip("set DRIVE_ATLAS_IMAGE_TEST (done in CI)")
 	}
 	m, err := MountImage(img)
 	if err != nil {
@@ -28,7 +28,7 @@ func TestRealImage(t *testing.T) {
 	for _, v := range m.Volumes {
 		homes = append(homes, FindHomes(v)...)
 	}
-	want := os.Getenv("KART_IMAGE_USER")
+	want := os.Getenv("DRIVE_ATLAS_IMAGE_USER")
 	var found *OldHome
 	for i, h := range homes {
 		if strings.EqualFold(h.User, want) {

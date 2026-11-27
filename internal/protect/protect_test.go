@@ -241,7 +241,7 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	if _, err := RestoreEncrypted(res.File, empty, "a long password", nil); err == nil {
 		t.Fatal("damage not noticed")
 	}
-	left, _ := filepath.Glob(filepath.Join(empty, "*", "*.kart-part"))
+	left, _ := filepath.Glob(filepath.Join(empty, "*", "*.drive-atlas-part"))
 	if len(left) != 0 {
 		t.Fatalf("partial files left: %v", left)
 	}
@@ -324,7 +324,7 @@ func TestAllFormats(t *testing.T) {
 			}
 			t.Fatalf("%s: %v", f, err)
 		}
-		if !strings.HasSuffix(res.File, "."+f) || res.Files != 3 {
+		if !strings.HasSuffix(res.File, "."+FileExt(f)) || res.Files != 3 {
 			t.Fatalf("%s: %+v", f, res)
 		}
 		info, err := Inspect(res.File, pw)
@@ -403,7 +403,7 @@ func TestReadsVersion11Backups(t *testing.T) {
 	tw.Write([]byte(man))
 	tw.Close()
 	vw.Close()
-	p := filepath.Join(t.TempDir(), "old.kartbak")
+	p := filepath.Join(t.TempDir(), "old.drive-atlas-backup")
 	os.WriteFile(p, buf.Bytes(), 0o600)
 	dst := t.TempDir()
 	rr, err := RestoreAny(p, dst, RestoreOptions{Password: "old password"})

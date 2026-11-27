@@ -3,7 +3,7 @@
 //
 // Identity works in two layers:
 //
-//  1. A small hidden marker file (.kart-id) at the drive root holds a stable
+//  1. A small hidden marker file (.drive-atlas-id) at the drive root holds a stable
 //     random ID. It survives reformat-free relabels, changed drive letters and
 //     mount points, and lets clones be detected.
 //  2. When the drive can't or shouldn't be written to (camera cards, NTFS on
@@ -103,9 +103,13 @@ func IsOSPartition(v Volume) bool {
 }
 
 // MarkerName is the file written at the root of catalogued drives.
-const MarkerName = ".kart-id"
+const MarkerName = ".drive-atlas-id"
 
-// Marker is the content of the .kart-id file.
+// LegacyMarkerName is the marker's name before 1.4 (".kart-id"). A drive
+// that still has it is recognised, and the file is renamed to MarkerName.
+const LegacyMarkerName = ".kart-id"
+
+// Marker is the content of the .drive-atlas-id file.
 type Marker struct {
 	ID      string    `json:"id"`
 	Label   string    `json:"label,omitempty"`
@@ -113,9 +117,16 @@ type Marker struct {
 	Tool    string    `json:"tool"`
 }
 
-// ReadMarker reads the .kart-id marker from a volume root.
+// ReadMarker reads the .drive-atlas-id marker from a volume root.
 func ReadMarker(root string) (Marker, error) {
-	b, err := os.ReadFile(filepath.Join(root, MarkerName))
+	p := filepath.Join(root, MarkerName)
+	b, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		old := filepath.Join(root, LegacyMarkerName)
+		if b, err = os.ReadFile(old); err == nil {
+			_ = os.Rename(old, p) // switch to the new name where the drive is writable
+		}
+	}
 	if err != nil {
 		return Marker{}, err
 	}
@@ -132,7 +143,7 @@ func ReadMarker(root string) (Marker, error) {
 // WriteMarker writes the marker file and, on Windows, hides it.
 func WriteMarker(root string, m Marker) error {
 	if m.Tool == "" {
-		m.Tool = "Drive Atlas (kart)"
+		m.Tool = "Drive Atlas"
 	}
 	if m.Created.IsZero() {
 		m.Created = time.Now()
@@ -238,7 +249,7 @@ func similarSize(a, b uint64) bool {
 }
 
 // Register adds a connected volume to the catalog (or refreshes an existing
-// entry) and, unless noMarker is set, writes the .kart-id marker.
+// entry) and, unless noMarker is set, writes the .drive-atlas-id marker.
 // It returns the stored drive and a warning if the marker could not be written.
 func Register(store *catalog.Store, v Volume, label string, noMarker bool) (catalog.Drive, string, error) {
 	var others []Volume
@@ -253,7 +264,7 @@ func Register(store *catalog.Store, v Volume, label string, noMarker bool) (cata
 }
 
 // RegisterAmong is Register with an explicit list of the other connected
-// volumes, used to notice when v carries a cloned .kart-id marker.
+// volumes, used to notice when v carries a cloned .drive-atlas-id marker.
 func RegisterAmong(store *catalog.Store, v Volume, others []Volume, label string, noMarker bool) (catalog.Drive, string, error) {
 	matches := Identify(append(append([]Volume(nil), others...), v), store.Drives())
 	m := matches[len(matches)-1]
