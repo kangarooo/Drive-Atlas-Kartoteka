@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and attach files to (e.g. 0.1.0 or v0.1.0)"
+        description: "Release tag, e.g. 0.2.0 (an existing tag is rebuilt; a new one is created from main)"
         required: true
 
 permissions:
@@ -25,8 +25,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -36,6 +34,7 @@ jobs:
         shell: bash
         run: |
           go build -o kart${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/kart
+          go build -o kart-gui${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/kart-gui
           ./kart version
           ./kart drives
 
@@ -54,26 +53,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+          fetch-depth: 0
+      - name: Use the tag's code if the tag exists
+        run: git checkout "refs/tags/$TAG" 2>/dev/null || echo "Tag $TAG is new – building from $(git rev-parse --short HEAD)"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Build all platforms
-        run: |
-          mkdir -p dist
-          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=.exe
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.Version=${TAG}" \
-              -o dist/kart-$os-$arch$ext ./cmd/kart
-          done
-          cd dist && sha256sum * > SHA256SUMS
+      - name: Build terminal and window apps for all platforms
+        run: packaging/build-release.sh "$TAG"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+            # Add download help only if the release has no text of its own.
+            if [ -z "$(gh release view "$TAG" --json body -q .body)" ]; then
+              gh release edit "$TAG" --notes-file packaging/RELEASE_NOTES.md
+            fi
           else
-            gh release create "$TAG" dist/* --generate-notes --title "Drive Atlas $TAG"
+            gh release create "$TAG" dist/* --target "$(git rev-parse HEAD)" --notes-file packaging/RELEASE_NOTES.md \
+              --title "Drive Atlas $TAG"
           fi

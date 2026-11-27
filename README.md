@@ -6,8 +6,13 @@ back on the shelf you can still browse it, search it and see which drive holds
 the file you need.
 
 Built for photographers and anyone with a drawer full of external drives.
-It runs in the terminal on **Windows, macOS and Linux** and ships as a single
-small file with no dependencies. The command is `kart`.
+It runs on **Windows, macOS and Linux** in two forms that share one catalog:
+
+- **Drive Atlas** – the window app: drives on the left, folders as picture
+  cards, a preview panel, search and duplicates. It opens in your browser but
+  runs only on your computer.
+- **`kart`** – the terminal version (like superfile), with the same features
+  plus commands for scripts.
 
 > *Kartotēka* is Latvian for "card index". The name is pronounced *kar-to-TEH-ka*.
 
@@ -55,20 +60,31 @@ small file with no dependencies. The command is `kart`.
 
 ## Install
 
-Download the file for your system from
-[Releases](https://github.com/kangarooo/Drive-Atlas-Kartoteka/releases):
+Download from [Releases](https://github.com/kangarooo/Drive-Atlas-Kartoteka/releases):
 
-| System | File |
-|---|---|
-| Windows (Intel/AMD) | `kart-windows-amd64.exe` |
-| Windows (ARM) | `kart-windows-arm64.exe` |
-| macOS (Apple Silicon) | `kart-darwin-arm64` |
-| macOS (Intel) | `kart-darwin-amd64` |
-| Linux | `kart-linux-amd64` / `kart-linux-arm64` |
+| Your computer | Window app | Terminal version |
+|---|---|---|
+| Windows (most PCs) | `DriveAtlas-windows-amd64.exe` | `kart-windows-amd64.exe` |
+| Windows on ARM | `DriveAtlas-windows-arm64.exe` | `kart-windows-arm64.exe` |
+| Mac with Apple chip | `DriveAtlas-macos-arm64.zip` | `kart-darwin-arm64` |
+| Mac with Intel chip | `DriveAtlas-macos-amd64.zip` | `kart-darwin-amd64` |
+| Linux | `DriveAtlas-linux-amd64.tar.gz` (both included) | `kart-linux-amd64` |
+| Linux on ARM | `DriveAtlas-linux-arm64.tar.gz` (both included) | `kart-linux-arm64` |
 
-On macOS and Linux run `chmod +x kart-*`, then move the file somewhere on your
-`PATH` (e.g. `~/.local/bin/kart`). On Windows, use Windows Terminal to get
-colours and image previews.
+- **Windows:** double-click `DriveAtlas-windows-amd64.exe`. SmartScreen may
+  warn because the app isn't code-signed yet: *More info → Run anyway*. Use
+  Windows Terminal for the terminal version.
+- **Mac:** unzip, drag *Drive Atlas* to Applications, and the first time
+  *right-click → Open → Open* (it isn't notarised yet).
+- **Linux:** unpack and run `./install.sh`. *Drive Atlas* then appears in your
+  applications menu, and `kart` is in `~/.local/bin`.
+- **Terminal version:** `chmod +x kart-*` on macOS/Linux, then run it in a
+  terminal. Started without a terminal (double-clicked), `kart` opens the
+  window app instead.
+
+The window app closes by itself about a minute after you close its browser
+tab. Starting it again while it's running just opens the same window. `kart gui`
+starts it from a terminal.
 
 Or build it yourself (Go 1.24+):
 
@@ -98,7 +114,8 @@ kart dupes
 
 | Command | What it does |
 |---|---|
-| `kart` | Interactive UI (drives · files · preview) |
+| `kart` | Interactive terminal UI (drives · files · preview) |
+| `kart gui` | The window app in your browser (`--no-browser`, `--addr`) |
 | `kart drives [--json]` | List catalogued drives (online/offline) and new connected ones |
 | `kart add <path>` | Register the drive containing `<path>` and scan it. Use `--label`, `--location`, `--role`, `--no-marker`, `--thumbs none\|cover\|all`, `--hash none\|quick\|full`, `--whole`, `--no-scan` |
 | `kart scan [drive…]` | Rescan connected drives (all of them if none is given) |
@@ -188,7 +205,7 @@ per file, compressed), and `thumbs/<drive>/` (previews of about 4–15 KB each).
   ("this shoot exists on only one drive"), and drive health warnings
 - **v0.6** · "Before reinstall" backup to a drive or the cloud (restic/kopia),
   with a restore wizard
-- **v1.0** · Desktop app (Wails), plugins, culling mode with XMP ratings,
+- **v1.0** · Native desktop window (Wails) and signed installers, plugins, culling mode with XMP ratings,
   Lightroom catalog awareness, QR labels for drives, local AI search
 
 ## Development
@@ -199,11 +216,19 @@ go build -o kart ./cmd/kart
 ```
 
 The code uses only the Go standard library: the terminal handling, EXIF
-reader and image previews are built in. That keeps builds reproducible and
-the binary around 3 MB.
+reader, image previews and window app are built in. That keeps builds
+reproducible and each program around 7 MB. `packaging/build-release.sh <version>`
+builds every download into `dist/`.
+
+The window app listens only on 127.0.0.1, on a random port, and needs a
+per-session token, so other websites and other users of the computer can't
+use it.
 
 ```
-cmd/kart          command-line interface
+cmd/kart          terminal app and command-line interface
+cmd/kart-gui      window app launcher (no console window on Windows)
+internal/web      the window app: local server + embedded page
+packaging/        icons, macOS Info.plist, Linux .desktop + installer, release build script
 internal/catalog  on-disk catalog (drives, file lists, thumbnails, journal)
 internal/drives   volume listing per OS, .kart-id markers, fingerprints, watcher
 internal/scan     walking drives, metadata, preview generation

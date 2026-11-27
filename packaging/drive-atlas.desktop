@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Drive Atlas
+GenericName=Drive catalog
+Comment=Browse and search all your drives, even unplugged ones
+Exec=drive-atlas
+Icon=drive-atlas
+Terminal=false
+Categories=Utility;FileTools;Graphics;Photography;
+Keywords=drives;files;photos;duplicates;catalog;kartoteka;

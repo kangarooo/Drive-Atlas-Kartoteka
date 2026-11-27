@@ -25,6 +25,7 @@ import (
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/scan"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/term"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/tui"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/web"
 )
 
 // Version is set at build time with -ldflags "-X main.Version=v0.1.0".
@@ -34,6 +35,9 @@ const usage = `Drive Atlas · Kartoteka (kart) – a card index for all your dri
 
 Usage:
   kart                         open the interactive terminal UI
+                               (started without a terminal, e.g. double-clicked: opens the window app)
+  kart gui [--no-browser] [--addr 127.0.0.1:8080]
+                               open the window app (runs in your web browser, on this computer only)
   kart drives                  list catalogued drives (online/offline) and new ones
   kart add <path> [flags]      add the drive containing <path> and scan it
   kart scan [drive] [flags]    rescan a connected drive (all connected if omitted)
@@ -79,6 +83,10 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		if !term.IsTerminal() {
+			// Double-clicked in a file manager: there is no terminal to draw in.
+			return web.Run(st, web.Options{OpenBrowser: true, AutoQuit: true, Version: Version})
+		}
 		return tui.Run(st)
 	}
 	cmd, rest := args[0], args[1:]
@@ -90,6 +98,19 @@ func run(args []string) error {
 		home, _ := catalog.DefaultHome()
 		fmt.Printf("kart %s\ncatalog: %s\n", Version, home)
 		return nil
+	case "gui", "app", "window":
+		fs := flag.NewFlagSet("gui", flag.ContinueOnError)
+		noBrowser := fs.Bool("no-browser", false, "don't open the browser, just print the address")
+		addr := fs.String("addr", "127.0.0.1:0", "address to listen on (keep it on 127.0.0.1)")
+		if _, err := parseFlags(fs, rest); err != nil {
+			return err
+		}
+		st, err := openStore()
+		if err != nil {
+			return err
+		}
+		return web.Run(st, web.Options{Addr: *addr, OpenBrowser: !*noBrowser, Version: Version,
+			Logf: func(f string, a ...any) { fmt.Printf(f, a...) }})
 	case "ui", "tui":
 		st, err := openStore()
 		if err != nil {

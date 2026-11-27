@@ -40,8 +40,8 @@ func command(path string) *exec.Cmd {
 	case "darwin":
 		return exec.Command("open", path)
 	case "windows":
-		// The empty "" is the window title argument of `start`.
-		return exec.Command("cmd", "/c", "start", "", path)
+		// rundll32 opens files and links without flashing a console window.
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", path)
 	default:
 		return exec.Command("xdg-open", path)
 	}

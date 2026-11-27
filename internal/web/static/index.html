@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive Atlas · Kartoteka</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='14' width='52' height='38' rx='8' fill='%232f6fdb'/%3E%3Crect x='14' y='22' width='36' height='6' rx='3' fill='white'/%3E%3Crect x='14' y='33' width='24' height='6' rx='3' fill='white' opacity='.7'/%3E%3Ccircle cx='47' cy='42' r='3' fill='%2345d483'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --line: #e3e6eb; --text: #1d2330; --muted: #6b7385; --faint: #9aa1b1;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --on: #1f9d57; --off: #9aa1b1; --warn: #b7791f; --danger: #c53030;
+  --hover: #f0f3f8; --sel: #dfe9fd; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+  --radius: 10px; --font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14171d; --panel: #1b1f27; --line: #2a303b; --text: #e6e9ef; --muted: #9aa3b5; --faint: #6c7486;
+    --accent: #6b9cff; --accent-soft: #23304a; --on: #42c57d; --off: #6c7486; --hover: #222833; --sel: #26344f;
+    --shadow: none; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 14px/1.45 var(--font); color: var(--text); background: var(--bg); display: grid;
+  grid-template-rows: 56px 1fr 30px; grid-template-columns: 270px 1fr 340px; grid-template-areas:
+  "top top top" "side main prev" "status status status"; }
+body.noprev { grid-template-columns: 270px 1fr 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; }
+button:hover { background: var(--hover); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { filter: brightness(1.08); }
+button.ghost { border-color: transparent; background: transparent; }
+button:disabled { opacity: .5; cursor: default; }
+input[type=text], input[type=search], select, textarea { border: 1px solid var(--line); background: var(--panel);
+  border-radius: 8px; padding: 7px 10px; outline: none; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+header { grid-area: top; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: var(--panel);
+  border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; white-space: nowrap; min-width: 238px; }
+.brand small { color: var(--muted); font-weight: 450; }
+.searchbox { flex: 1; position: relative; max-width: 720px; }
+.searchbox input { width: 100%; padding-left: 34px; height: 36px; }
+.searchbox svg { position: absolute; left: 10px; top: 10px; color: var(--faint); }
+.tabs { display: flex; gap: 4px; }
+.tabs button.active { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+
+aside { grid-area: side; background: var(--panel); border-right: 1px solid var(--line); overflow: auto; padding: 12px 10px; }
+.sect { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 650;
+  margin: 10px 8px 6px; }
+.drive { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 8px; cursor: pointer; }
+.drive:hover { background: var(--hover); }
+.drive.active { background: var(--sel); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--off); }
+.dot.on { background: var(--on); box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 22%, transparent); }
+.drive .meta { min-width: 0; flex: 1; }
+.drive .name { font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drive .sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drive.new .name { color: var(--warn); }
+.empty-side { color: var(--muted); padding: 8px; font-size: 13px; }
+
+main { grid-area: main; overflow: auto; padding: 14px 18px 40px; min-width: 0; }
+.bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.crumbs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; font-size: 15px; flex: 1; min-width: 0; }
+.crumbs a { color: var(--text); text-decoration: none; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+.crumbs a:hover { background: var(--hover); }
+.crumbs .sep { color: var(--faint); }
+.crumbs a:last-child { font-weight: 650; }
+.pill { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--hover); color: var(--muted); white-space: nowrap; }
+.pill.off { background: #eceef2; color: #596173; }
+@media (prefers-color-scheme: dark) { .pill.off { background: #2a303b; color: #aab2c3; } }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 6px 10px; }
+.seg button.active { background: var(--accent-soft); color: var(--accent); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+  cursor: pointer; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.card.sel { outline: 2px solid var(--accent); outline-offset: -1px; }
+.thumb { aspect-ratio: 4/3; background: var(--hover); display: grid; place-items: center; overflow: hidden; position: relative; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .ico { width: 44px; height: 44px; color: var(--faint); }
+.card.folder .thumb .ico { color: var(--accent); opacity: .85; }
+.card .cap { padding: 8px 10px; min-width: 0; }
+.card .cap .n { font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .cap .s { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.55); color: #fff; font-size: 11px;
+  padding: 1px 7px; border-radius: 99px; }
+
+table.list { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); overflow: hidden; }
+table.list th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); background: var(--hover); position: sticky; top: 0; }
+table.list td { padding: 7px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 420px; }
+table.list tr { cursor: pointer; }
+table.list tr:hover td { background: var(--hover); }
+table.list tr.sel td { background: var(--sel); }
+td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+td .mini { width: 18px; height: 18px; vertical-align: -4px; margin-right: 8px; color: var(--faint); }
+td.folder .mini { color: var(--accent); }
+
+#preview { grid-area: prev; background: var(--panel); border-left: 1px solid var(--line); overflow: auto; padding: 16px; }
+body.noprev #preview { display: none; }
+.pv-img { width: 100%; border-radius: var(--radius); background: var(--hover); display: block; aspect-ratio: auto; }
+.pv-ph { width: 100%; aspect-ratio: 4/3; border-radius: var(--radius); background: var(--hover); display: grid;
+  place-items: center; color: var(--faint); }
+.pv-ph svg { width: 64px; height: 64px; }
+.pv-title { font-size: 16px; font-weight: 650; margin: 14px 0 4px; word-break: break-word; }
+.kv { display: grid; grid-template-columns: 92px 1fr; gap: 5px 10px; font-size: 13px; margin: 12px 0; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; word-break: break-word; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.note { font-size: 13px; color: var(--muted); background: var(--hover); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.note.warn { color: var(--warn); }
+.copies a { display: block; color: var(--accent); cursor: pointer; font-size: 13px; padding: 3px 0; word-break: break-all; }
+pre.text { background: var(--hover); border-radius: 8px; padding: 10px; font-size: 12px; white-space: pre-wrap;
+  max-height: 320px; overflow: auto; }
+.form label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+.form input, .form select, .form textarea { width: 100%; }
+.hint { color: var(--muted); font-size: 13px; }
+.welcome { max-width: 640px; margin: 40px auto; text-align: center; color: var(--muted); }
+.welcome h2 { color: var(--text); margin-bottom: 6px; }
+.group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px;
+  margin-bottom: 10px; box-shadow: var(--shadow); }
+.group .h { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; }
+.group .m { font-size: 13px; display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+.group .m:hover { color: var(--accent); }
+
+footer { grid-area: status; display: flex; align-items: center; gap: 12px; padding: 0 16px; font-size: 12px;
+  color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }
+footer .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress { width: 160px; height: 6px; background: var(--hover); border-radius: 9px; overflow: hidden; }
+.progress i { display: block; height: 100%; background: var(--accent); width: 30%; transition: width .3s; }
+.progress.indet i { animation: ind 1.2s infinite ease-in-out; }
+@keyframes ind { 0% { margin-left: -30% } 100% { margin-left: 100% } }
+.toast { position: fixed; right: 18px; bottom: 44px; background: var(--text); color: var(--bg); padding: 10px 14px;
+  border-radius: 10px; max-width: 420px; box-shadow: 0 6px 24px rgba(0,0,0,.2); opacity: 0; transform: translateY(6px);
+  transition: .2s; pointer-events: none; }
+.toast.show { opacity: 1; transform: none; }
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); padding: 20px;
+  width: min(440px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+dialog::backdrop { background: rgba(10,14,22,.35); }
+dialog h3 { margin: 0 0 4px; }
+.row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 13px; }
+@media (max-width: 1000px) { body { grid-template-columns: 230px 1fr 0; } #preview { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="14" width="52" height="38" rx="8" fill="#2f6fdb"/><rect x="14" y="22" width="36" height="6" rx="3" fill="#fff"/><rect x="14" y="33" width="24" height="6" rx="3" fill="#fff" opacity=".7"/><circle cx="47" cy="42" r="3" fill="#45d483"/></svg>
+    <span>Drive Atlas <small>· Kartoteka</small></span>
+  </div>
+  <div class="searchbox">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Search all drives – e.g.  smith ext:cr2  ·  type:photo date:2024-06  ·  dir wedding  ·  offline" autocomplete="off">
+  </div>
+  <div class="tabs">
+    <button id="tabBrowse" class="active">Browse</button>
+    <button id="tabDupes">Duplicates</button>
+    <button id="tabHelp" class="ghost" title="Search help">?</button>
+  </div>
+</header>
+
+<aside id="side"></aside>
+<main id="main"></main>
+<section id="preview"></section>
+<footer><span id="status" class="grow">Ready</span><span id="prog"></span><span id="ver"></span></footer>
+<div id="toast" class="toast"></div>
+
+<dialog id="dlgAdd">
+  <form method="dialog" class="form" id="formAdd">
+    <h3>Add drive</h3>
+    <div class="hint" id="addInfo"></div>
+    <label>Label</label><input type="text" id="addLabel" required>
+    <label>Where is it kept? (optional)</label><input type="text" id="addLoc" placeholder="e.g. shelf B, office drawer">
+    <label>Previews</label>
+    <select id="addThumbs">
+      <option value="cover">One cover picture per folder (small catalog)</option>
+      <option value="all">A preview for every photo (~15 KB each)</option>
+      <option value="none">No previews</option>
+    </select>
+    <div class="check"><input type="checkbox" id="addNoMarker"><span>Don't write the small hidden <code>.kart-id</code> file on this drive (camera cards, client drives). It is then recognised by its fingerprint.</span></div>
+    <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok" id="addOk">Add and scan</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgEdit">
+  <form method="dialog" class="form">
+    <h3>Drive details</h3>
+    <label>Label</label><input type="text" id="edLabel" required>
+    <label>Where is it kept?</label><input type="text" id="edLoc">
+    <label>Role</label>
+    <select id="edRole"><option value="">–</option><option value="working">working</option><option value="archive">archive</option><option value="backup">backup (copies here are on purpose)</option><option value="system">system</option></select>
+    <label>Notes</label><textarea id="edNotes" rows="3"></textarea>
+    <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok" id="edOk">Save</button></div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const TOKEN = "{{TOKEN}}";
+const VERSION = "{{VERSION}}";
+const $ = (s, el = document) => el.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+};
+const svgNS = "http://www.w3.org/2000/svg";
+const ICONS = {
+  folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  image: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15.5 9.5a1.5 1.5 0 1 0 0-.01",
+  raw: "M4 5h16v14H4z M8 9v6 M8 9h3a1.5 1.5 0 0 1 0 3H8 M11 12l2 3 M15 9l1 6 1-4 1 4 1-6",
+  video: "M4 6h12v12H4z M16 10l4-2v8l-4-2",
+  audio: "M9 18V6l10-2v12 M9 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M19 16a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
+  doc: "M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6",
+  archive: "M4 4h16v4H4z M5 8v12h14V8 M10 12h4",
+  other: "M6 3h8l4 4v14H6z M14 3v4h4",
+  drive: "M3 13h18v6H3z M3 13l3-8h12l3 8 M17 16h.01",
+};
+function icon(kind, cls = "ico") {
+  const s = document.createElementNS(svgNS, "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", cls);
+  s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.6");
+  s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
+  const p = document.createElementNS(svgNS, "path"); p.setAttribute("d", ICONS[kind] || ICONS.other);
+  if (kind === "folder") { p.setAttribute("fill", "currentColor"); p.setAttribute("fill-opacity", ".15"); }
+  s.append(p); return s;
+}
+
+// ---------- helpers ----------
+function size(n) {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB", "PB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n : n >= 100 ? n.toFixed(0) : n.toFixed(1)) + " " + u[i];
+}
+function int(n) { return (n || 0).toLocaleString(); }
+function date(unix) { return unix ? new Date(unix * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : ""; }
+function datetime(unix) { return unix ? new Date(unix * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""; }
+function ago(iso) {
+  if (!iso || iso.startsWith("0001")) return "never";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "just now";
+  const steps = [[3600, 60, "min"], [86400, 3600, "hour"], [2592000, 86400, "day"], [31536000, 2592000, "month"], [Infinity, 31536000, "year"]];
+  for (const [lim, div, w] of steps) if (s < lim) { const n = Math.floor(s / div); return n + " " + w + (n === 1 || w === "min" ? "" : "s") + " ago"; }
+}
+async function api(path, body) {
+  const opt = { headers: { "X-Kart-Token": TOKEN } };
+  if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  let data = null; try { data = await r.json(); } catch (_) {}
+  if (!r.ok) throw new Error((data && data.error) || r.statusText);
+  return data;
+}
+const qp = o => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 4200); }
+function setStatus(msg) { $("#status").textContent = msg; }
+function thumbURL(driveId, p, dir) { return "/api/thumb?" + qp({ d: driveId, p, dir: dir ? 1 : 0 }); }
+
+// ---------- state ----------
+const S = { drives: [], volumes: [], drive: null, dir: "", entries: [], online: false, sel: null,
+  view: "grid", mode: "browse", hits: null, query: "", scanning: null };
+try { S.view = localStorage.getItem("kart.view") || "grid"; } catch (_) { S.view = "grid"; }
+const driveById = id => S.drives.find(d => d.id === id);
+
+async function loadDrives() {
+  const r = await api("/api/drives");
+  const before = new Set(S.drives.filter(d => d.online).map(d => d.id));
+  S.drives = r.drives; S.volumes = r.volumes;
+  $("#ver").textContent = (r.version || "") + " · catalog: " + r.catalog;
+  const now = new Set(S.drives.filter(d => d.online).map(d => d.id));
+  if (S._loaded) {
+    for (const d of S.drives) {
+      if (now.has(d.id) && !before.has(d.id)) toast("🔌 Connected: " + d.label);
+      if (!now.has(d.id) && before.has(d.id)) toast("⏏ Disconnected: " + d.label + " – still browsable offline");
+    }
+  }
+  S._loaded = true;
+  const was = S.scanning;
+  S.scanning = r.scanning;
+  renderScan();
+  if (was && !was.done && r.scanning && r.scanning.done) {
+    toast(r.scanning.message);
+    if (S.drive === r.scanning.driveId && S.mode === "browse" && !S.hits) await openDir(S.drive, S.dir, true);
+  }
+  renderSide();
+  if (S.drive && driveById(S.drive) && driveById(S.drive).online !== S.online && !S.hits) openDir(S.drive, S.dir, true);
+}
+
+function renderScan() {
+  const sc = S.scanning, p = $("#prog");
+  p.replaceChildren();
+  if (sc && !sc.done) {
+    const pct = sc.phase === "thumbs" && sc.total ? Math.round(100 * sc.thumbs / sc.total) : null;
+    const bar = el("span", { class: "progress" + (pct === null ? " indet" : "") }, el("i"));
+    if (pct !== null) bar.firstChild.style.width = pct + "%";
+    p.append(bar);
+    setStatus(sc.phase === "thumbs" ? `Scanning ${sc.label} – previews ${sc.thumbs}/${sc.total}` :
+      `Scanning ${sc.label} – ${int(sc.files)} files, ${size(sc.bytes)}`);
+  }
+}
+
+// ---------- sidebar ----------
+function renderSide() {
+  const side = $("#side"); side.replaceChildren();
+  if (!S.drives.length && !S.volumes.length) {
+    side.append(el("div", { class: "empty-side" }, "No drives found yet. Plug one in – it shows up here within a few seconds."));
+  }
+  if (S.drives.length) {
+    side.append(el("div", { class: "sect" }, "Drives"));
+    for (const d of S.drives) {
+      const sub = d.online ? `${int(d.fileCount)} files · ${size(d.totalBytes)}` :
+        `offline · seen ${ago(d.lastSeen)}${d.location ? " · " + d.location : ""}`;
+      side.append(el("div", { class: "drive" + (S.drive === d.id && !S.hits && S.mode === "browse" ? " active" : ""),
+        title: d.online ? "Connected at " + d.mount : "Not connected – still browsable",
+        onclick: () => { S.mode = "browse"; setTab(); clearSearch(); openDir(d.id, ""); } },
+        el("span", { class: "dot" + (d.online ? " on" : "") }),
+        el("div", { class: "meta" }, el("div", { class: "name" }, d.label), el("div", { class: "sub" }, sub))));
+    }
+  }
+  if (S.volumes.length) {
+    side.append(el("div", { class: "sect" }, "Connected, not added"));
+    for (const v of S.volumes) {
+      side.append(el("div", { class: "drive new", title: "Click to add this drive", onclick: () => addDialog(v) },
+        el("span", { class: "dot", style: "background: var(--warn)" }),
+        el("div", { class: "meta" }, el("div", { class: "name" }, "+ " + v.label),
+          el("div", { class: "sub" }, `${v.mount} · ${size(v.capacity)} ${v.fsType}${v.system ? " · system" : ""}`))));
+    }
+  }
+}
+
+// ---------- browsing ----------
+async function openDir(driveId, dir, keepSel) {
+  S.drive = driveId; S.dir = dir; S.hits = null;
+  if (!keepSel) S.sel = null;
+  try {
+    const r = await api("/api/ls?" + qp({ d: driveId, dir }));
+    S.entries = r.entries; S.online = r.online; S.summary = r.summary;
+  } catch (e) { toast(e.message); S.entries = []; }
+  renderSide(); renderMain();
+  if (!keepSel) renderPreview();
+}
+
+function crumbs() {
+  const d = driveById(S.drive);
+  const c = el("div", { class: "crumbs" });
+  c.append(el("a", { onclick: () => openDir(S.drive, "") }, d ? d.label : "?"));
+  let acc = "";
+  for (const part of S.dir ? S.dir.split("/") : []) {
+    acc = acc ? acc + "/" + part : part;
+    const target = acc;
+    c.append(el("span", { class: "sep" }, "›"), el("a", { onclick: () => openDir(S.drive, target) }, part));
+  }
+  return c;
+}
+
+function viewToggle() {
+  const seg = el("div", { class: "seg" });
+  for (const [v, label] of [["grid", "Grid"], ["list", "List"]]) {
+    seg.append(el("button", { class: S.view === v ? "active" : "", onclick: () => { S.view = v; try { localStorage.setItem("kart.view", v); } catch (_) {} renderMain(); } }, label));
+  }
+  return seg;
+}
+
+function renderMain() {
+  const main = $("#main"); main.replaceChildren();
+  if (S.mode === "dupes") return renderDupes();
+  if (S.mode === "help") return renderHelp();
+  if (S.hits) return renderHits();
+  if (!S.drive) {
+    main.append(el("div", { class: "welcome" },
+      el("h2", {}, "A card index for all your drives"),
+      el("p", {}, "Pick a drive on the left. Drives marked ○ are unplugged – you can still browse and search them."),
+      el("p", {}, S.volumes.length ? "New drives appear under “Connected, not added”: click one to add it." :
+        "Plug in a drive to add it.")));
+    return;
+  }
+  const d = driveById(S.drive);
+  const bar = el("div", { class: "bar" }, crumbs());
+  if (S.summary) bar.append(el("span", { class: "pill" }, `${int(S.summary.files)} files · ${size(S.summary.bytes)}`));
+  if (!S.online) bar.append(el("span", { class: "pill off" }, "offline"));
+  bar.append(viewToggle());
+  if (d && d.online) bar.append(el("button", { onclick: () => rescan(d) }, "Rescan"));
+  if (d) bar.append(el("button", { onclick: () => editDialog(d) }, "Details"));
+  main.append(bar);
+  if (!S.entries.length) {
+    main.append(el("div", { class: "welcome" }, d && !d.lastScan.startsWith("0001") ? "This folder is empty." :
+      el("span", {}, "This drive hasn't been scanned yet. ", d && d.online ? el("button", { class: "primary", onclick: () => rescan(d) }, "Scan now") : "Connect it to scan.")));
+    return;
+  }
+  main.append(S.view === "grid" ? gridOf(S.entries, S.drive) : listOf(S.entries.map(e => ({ ...e, driveId: S.drive }))));
+}
+
+function cardThumb(e, driveId) {
+  const box = el("div", { class: "thumb" });
+  if (e.thumb) {
+    const img = el("img", { loading: "lazy", alt: "", src: thumbURL(driveId, e.path, e.dir) });
+    img.onerror = () => { img.remove(); box.prepend(icon(e.dir ? "folder" : e.kind)); };
+    box.append(img);
+  } else box.append(icon(e.dir ? "folder" : e.kind));
+  if (e.dir) box.append(el("span", { class: "badge" }, int(e.files) + " files"));
+  return box;
+}
+
+function gridOf(entries, driveId, labelOf) {
+  const g = el("div", { class: "grid" });
+  for (const e of entries) {
+    const did = e.driveId || driveId;
+    const sub = e.dir ? size(e.size) : [size(e.size), date(e.taken || e.mtime)].filter(Boolean).join(" · ");
+    const card = el("div", { class: "card" + (e.dir ? " folder" : "") + (S.sel && S.sel.path === e.path && S.sel.driveId === did ? " sel" : ""),
+      "data-key": did + "|" + e.path,
+      onclick: () => select(e, did), ondblclick: () => activate(e, did) },
+      cardThumb(e, did),
+      el("div", { class: "cap" }, el("div", { class: "n", title: e.name }, e.name),
+        el("div", { class: "s" }, labelOf ? labelOf(e) : sub)));
+    g.append(card);
+  }
+  return g;
+}
+
+function listOf(rows, showDrive) {
+  const t = el("table", { class: "list" });
+  const head = ["Name", ...(showDrive ? ["Drive", "Folder"] : []), "Size", "Date", "Camera"];
+  t.append(el("thead", {}, el("tr", {}, head.map(h => el("th", {}, h)))));
+  const tb = el("tbody");
+  for (const e of rows) {
+    const tr = el("tr", { class: S.sel && S.sel.path === e.path && S.sel.driveId === e.driveId ? "sel" : "",
+      "data-key": e.driveId + "|" + e.path,
+      onclick: () => select(e, e.driveId), ondblclick: () => activate(e, e.driveId) },
+      el("td", { class: e.dir ? "folder" : "" }, icon(e.dir ? "folder" : e.kind, "mini"), e.name),
+      ...(showDrive ? [el("td", {}, el("span", { class: "dot" + (e.online ? " on" : ""), style: "display:inline-block;margin-right:6px" }), e.label),
+        el("td", { title: parentOf(e.path) }, parentOf(e.path) || "/")] : []),
+      el("td", { class: "num" }, size(e.size)),
+      el("td", { class: "num" }, date(e.taken || e.mtime)),
+      el("td", {}, e.camera || ""));
+    tb.append(tr);
+  }
+  t.append(tb); return t;
+}
+const parentOf = p => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+
+function select(e, driveId) {
+  S.sel = { ...e, driveId };
+  for (const c of document.querySelectorAll(".card.sel, tr.sel")) c.classList.remove("sel");
+  for (const c of document.querySelectorAll("[data-key]")) if (c.dataset.key === driveId + "|" + e.path) c.classList.add("sel");
+  renderPreview();
+}
+function activate(e, driveId) {
+  if (e.dir) { clearSearch(); S.mode = "browse"; setTab(); openDir(driveId, e.path); }
+  else openFile(driveId, e.path, false);
+}
+async function openFile(driveId, p, reveal) {
+  try { await api("/api/open", { d: driveId, p, reveal }); toast(reveal ? "Shown in your file manager" : "Opened in its usual app"); }
+  catch (e) { toast("⚠ " + e.message); }
+}
+
+// ---------- preview ----------
+async function renderPreview() {
+  const pv = $("#preview"); pv.replaceChildren();
+  const e = S.sel;
+  if (!e) {
+    const d = driveById(S.drive);
+    if (!d) { pv.append(el("div", { class: "hint" }, "Select a file or folder to see it here.")); return; }
+    pv.append(d.hasCover ? el("img", { class: "pv-img", src: thumbURL(d.id, "", true), alt: "" }) : el("div", { class: "pv-ph" }, icon("drive")));
+    pv.append(el("div", { class: "pv-title" }, d.label));
+    pv.append(el("div", { class: "hint" }, el("span", { class: "dot" + (d.online ? " on" : ""), style: "display:inline-block;margin-right:6px" }),
+      d.online ? "Connected at " + d.mount : "Offline · last seen " + ago(d.lastSeen)));
+    const kv = el("dl", { class: "kv" });
+    const add = (k, v) => { if (v) kv.append(el("dt", {}, k), el("dd", {}, v)); };
+    add("Kept at", d.location); add("Role", d.role); add("Files", int(d.fileCount)); add("In catalog", size(d.totalBytes));
+    add("Capacity", d.capacity ? size(d.capacity) : ""); add("Free", d.online && d.free ? size(d.free) : "");
+    add("File system", d.fsType); add("Scanned", ago(d.lastScan)); add("Folder", d.scanRoot);
+    add("Identity", d.hasMarker ? ".kart-id marker" : "fingerprint"); add("Notes", d.notes);
+    pv.append(kv, el("div", { class: "actions" }, el("button", { onclick: () => editDialog(d) }, "Edit details"),
+      d.online ? el("button", { onclick: () => rescan(d) }, "Rescan") : null));
+    return;
+  }
+  const d = driveById(e.driveId);
+  if (e.thumb) {
+    const img = el("img", { class: "pv-img", src: thumbURL(e.driveId, e.path, e.dir), alt: "" });
+    img.onerror = () => img.replaceWith(el("div", { class: "pv-ph" }, icon(e.dir ? "folder" : e.kind)));
+    pv.append(img);
+  } else pv.append(el("div", { class: "pv-ph" }, icon(e.dir ? "folder" : e.kind)));
+  pv.append(el("div", { class: "pv-title" }, e.name));
+  if (d) pv.append(el("div", { class: "hint" }, el("span", { class: "dot" + (d.online ? " on" : ""), style: "display:inline-block;margin-right:6px" }),
+    d.online ? d.label : d.label + " (offline" + (d.location ? " · " + d.location : "") + ")"));
+  const kv = el("dl", { class: "kv" });
+  const add = (k, v) => { if (v) kv.append(el("dt", {}, k), el("dd", {}, v)); };
+  if (e.dir) { add("Contents", `${int(e.files)} files`); add("Size", size(e.size)); }
+  else { add("Size", size(e.size)); add("Kind", e.kind); }
+  add("Taken", datetime(e.taken)); add("Camera", e.camera); add("Modified", datetime(e.mtime));
+  add("Folder", parentOf(e.path) || "/");
+  pv.append(kv);
+  const online = d && d.online;
+  pv.append(el("div", { class: "actions" },
+    e.dir ? el("button", { class: "primary", onclick: () => activate(e, e.driveId) }, "Open folder") :
+      el("button", { class: "primary", disabled: !online, onclick: () => openFile(e.driveId, e.path, false) }, "Open"),
+    el("button", { disabled: !online, onclick: () => openFile(e.driveId, e.path, true) }, "Show in folder")));
+  if (!online && d) pv.append(el("div", { class: "note warn" }, `Connect “${d.label}”${d.location ? " (" + d.location + ")" : ""} to open this.`));
+  if (!e.dir) {
+    try {
+      const c = await api("/api/copies?" + qp({ d: e.driveId, p: e.path }));
+      if (!S.sel || S.sel.path !== e.path || S.sel.driveId !== e.driveId) return;
+      if (c.copies.length) {
+        const box = el("div", { class: "note copies" }, el("div", {}, el("b", {}, `Copies elsewhere: ${c.copies.length}`)));
+        for (const cp of c.copies.slice(0, 8)) box.append(el("a", { onclick: () => jump(cp.driveId, cp.path) }, (cp.online ? "● " : "○ ") + cp.label + ": " + cp.path));
+        pv.append(box);
+      } else if (!c.known) pv.append(el("div", { class: "note" }, "Run Duplicates once to see where else this file is."));
+    } catch (_) {}
+    if (online && ["txt","md","csv","json","xml","yml","yaml","toml","ini","log","go","py","js","ts","php","html","htm","css","sh","srt","xmp","conf"].includes(e.name.split(".").pop().toLowerCase())) {
+      try { const t = await api("/api/text?" + qp({ d: e.driveId, p: e.path })); pv.append(el("pre", { class: "text" }, t.text)); } catch (_) {}
+    }
+  }
+}
+
+async function jump(driveId, p) {
+  clearSearch(); S.mode = "browse"; setTab();
+  await openDir(driveId, parentOf(p));
+  const e = S.entries.find(x => x.path === p);
+  if (e) select(e, driveId);
+}
+
+// ---------- search ----------
+let searchTimer;
+$("#q").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); });
+$("#q").addEventListener("keydown", ev => { if (ev.key === "Enter") { clearTimeout(searchTimer); runSearch(); } if (ev.key === "Escape") { clearSearch(); renderMain(); } });
+function clearSearch() { S.hits = null; S.query = ""; $("#q").value = ""; }
+async function runSearch() {
+  const q = $("#q").value.trim();
+  if (!q) { S.hits = null; renderMain(); return; }
+  S.mode = "browse"; setTab();
+  try {
+    const r = await api("/api/search?" + qp({ q, limit: 500 }));
+    S.hits = r.hits; S.hitsTotal = r.total; S.query = q; S.sel = null;
+    renderSide(); renderMain(); renderPreview();
+  } catch (e) { setStatus("Search: " + e.message); }
+}
+function renderHits() {
+  const main = $("#main");
+  const bar = el("div", { class: "bar" }, el("div", { class: "crumbs" }, el("b", {}, `${int(S.hitsTotal)} results`),
+    el("span", { class: "hint", style: "margin-left:8px" }, S.hitsTotal > S.hits.length ? `(showing first ${S.hits.length})` : "")),
+    viewToggle(), el("button", { onclick: () => { clearSearch(); renderMain(); } }, "Clear"));
+  main.append(bar);
+  if (!S.hits.length) { main.append(el("div", { class: "welcome" }, "Nothing found. Try ", el("code", {}, "ext:jpg"), ", ", el("code", {}, "type:raw"), ", ", el("code", {}, "dir smith"), " or ", el("code", {}, "date:2024"), ".")); return; }
+  main.append(S.view === "grid" ? gridOf(S.hits, null, e => (e.online ? "" : "offline · ") + e.label + " · " + (parentOf(e.path) || "/")) : listOf(S.hits, true));
+}
+
+// ---------- duplicates ----------
+async function renderDupes() {
+  const main = $("#main");
+  main.append(el("div", { class: "bar" }, el("div", { class: "crumbs" }, el("b", {}, "Duplicates across all drives")),
+    el("button", { class: "primary", onclick: loadDupes }, S.dupes ? "Search again" : "Find duplicates")));
+  if (!S.dupes) {
+    main.append(el("div", { class: "note" }, "Compares files on every drive by size and content (SHA-256). Connected drives are read where needed; unplugged drives use the hashes saved earlier. Nothing is changed or deleted."));
+    return;
+  }
+  const r = S.dupes;
+  main.append(el("div", { class: "note" }, `${int(r.count)} groups of identical files · ${size(r.wasted)} could be freed. Copies on backup drives are usually there on purpose.`));
+  for (const g of r.groups) {
+    const box = el("div", { class: "group" }, el("div", { class: "h" }, el("span", {}, g.name),
+      el("span", { class: "hint" }, `${g.members.length} copies · ${size(g.size)} each${g.exact ? "" : " · some offline, likely identical"}`)));
+    for (const m of g.members) box.append(el("div", { class: "m", onclick: () => jump(m.driveId, m.path) },
+      el("span", { class: "dot" + (m.online ? " on" : "") }), el("b", {}, m.label), el("span", {}, m.path)));
+    main.append(box);
+  }
+}
+async function loadDupes() {
+  setStatus("Looking for duplicates…");
+  const p = $("#prog"); p.replaceChildren(el("span", { class: "progress indet" }, el("i")));
+  try { S.dupes = await api("/api/dupes"); setStatus("Ready"); }
+  catch (e) { toast(e.message); }
+  p.replaceChildren(); renderMain();
+}
+
+function renderHelp() {
+  const rows = [["Folders only", "dir smith"], ["Files only", "file contract"], ["One file type", "ext:jpg"], ["Several types", "ext:cr2,nef,arw"],
+    ["RAW photos", "type:raw"], ["All photos", "type:photo"], ["Videos / documents / audio", "type:video · type:doc · type:audio"],
+    ["Exclude a word", "-proof"], ["Exact phrase", "\"grey card\""], ["On one drive", "drive:archive"], ["Only connected / unplugged", "online · offline"],
+    ["Size", "size>20mb · size<1g"], ["Date taken (or modified)", "date:2024 · date:2024-06 · after:2024-01-01 before:2025"],
+    ["Camera", "camera:r5"], ["Combine anything", "type:raw smith date:2024-06 offline"]];
+  const t = el("table", { class: "list" }, el("thead", {}, el("tr", {}, el("th", {}, "What you want"), el("th", {}, "Type in the search box"))),
+    el("tbody", {}, rows.map(([a, b]) => el("tr", { onclick: () => { $("#q").value = b.split(" · ")[0]; runSearch(); } }, el("td", {}, a), el("td", {}, el("code", {}, b))))));
+  $("#main").append(el("div", { class: "bar" }, el("div", { class: "crumbs" }, el("b", {}, "Search help"))), t,
+    el("p", { class: "hint" }, "Click a row to try it. Double-click a file to open it in its usual app, or a folder to go into it."));
+}
+
+// ---------- actions ----------
+async function rescan(d) {
+  try { await api("/api/scan", { d: d.id }); toast("Scanning " + d.label + "…"); loadDrives(); }
+  catch (e) { toast("⚠ " + e.message); }
+}
+function addDialog(v) {
+  $("#addInfo").textContent = `${v.mount} · ${size(v.capacity)} · ${v.fsType}${v.system ? " · this is the computer's system disk" : ""}`;
+  $("#addLabel").value = v.label; $("#addLoc").value = ""; $("#addThumbs").value = "cover"; $("#addNoMarker").checked = false;
+  const dlg = $("#dlgAdd");
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== "ok") return;
+    try {
+      const r = await api("/api/add", { mount: v.mount, label: $("#addLabel").value, location: $("#addLoc").value,
+        thumbs: $("#addThumbs").value, noMarker: $("#addNoMarker").checked });
+      if (r.warning) toast("⚠ " + r.warning); else toast("Added – scanning now");
+      await loadDrives(); openDir(r.id, "");
+    } catch (e) { toast("⚠ " + e.message); }
+  };
+  dlg.returnValue = ""; dlg.showModal();
+}
+function editDialog(d) {
+  $("#edLabel").value = d.label; $("#edLoc").value = d.location || ""; $("#edRole").value = d.role || ""; $("#edNotes").value = d.notes || "";
+  const dlg = $("#dlgEdit");
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== "ok") return;
+    try {
+      await api("/api/drive", { d: d.id, label: $("#edLabel").value, location: $("#edLoc").value, role: $("#edRole").value, notes: $("#edNotes").value });
+      await loadDrives(); renderMain(); renderPreview();
+    } catch (e) { toast("⚠ " + e.message); }
+  };
+  dlg.returnValue = ""; dlg.showModal();
+}
+
+// ---------- tabs ----------
+function setTab() {
+  $("#tabBrowse").classList.toggle("active", S.mode === "browse");
+  $("#tabDupes").classList.toggle("active", S.mode === "dupes");
+  $("#tabHelp").classList.toggle("active", S.mode === "help");
+}
+$("#tabBrowse").onclick = () => { S.mode = "browse"; setTab(); renderSide(); renderMain(); };
+$("#tabDupes").onclick = () => { S.mode = "dupes"; setTab(); renderSide(); renderMain(); };
+$("#tabHelp").onclick = () => { S.mode = "help"; setTab(); renderMain(); };
+
+document.addEventListener("keydown", ev => {
+  if (ev.target.matches("input, textarea, select") || document.querySelector("dialog[open]")) return;
+  if (ev.key === "/") { ev.preventDefault(); $("#q").focus(); }
+  if (ev.key === "Backspace" && S.drive && S.dir && !S.hits && S.mode === "browse") openDir(S.drive, parentOf(S.dir));
+  if (ev.key === "Enter" && S.sel) activate(S.sel, S.sel.driveId);
+});
+
+// ---------- start ----------
+(async function start() {
+  try { await loadDrives(); } catch (e) { setStatus("Cannot reach Drive Atlas: " + e.message); }
+  renderMain(); renderPreview();
+  setStatus("Ready – press / to search");
+  setInterval(() => loadDrives().catch(() => setStatus("Drive Atlas has stopped – start it again from its icon.")), 3000);
+})();
+</script>
+</body>
+</html>
