@@ -22,6 +22,27 @@ const MaxDecodePixels = 120_000_000
 // Embedded previews (EXIF thumbnails, RAW previews) are used when they are big
 // enough, which is far faster than decoding the full image.
 func Thumbnail(path, ext string, maxPx int) ([]byte, Meta, error) {
+	b, m, _, err := ThumbnailHash(path, ext, maxPx)
+	return b, m, err
+}
+
+// ThumbnailHash is Thumbnail that also returns the picture's visual
+// fingerprint (see Fingerprint).
+func ThumbnailHash(path, ext string, maxPx int) ([]byte, Meta, uint64, error) {
+	small, meta, err := Preview(path, ext, maxPx)
+	if err != nil {
+		return nil, meta, 0, err
+	}
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, small, &jpeg.Options{Quality: 80}); err != nil {
+		return nil, meta, 0, err
+	}
+	return out.Bytes(), meta, Fingerprint(small), nil
+}
+
+// Preview returns the picture scaled to at most maxPx on its long side and
+// turned upright.
+func Preview(path, ext string, maxPx int) (*image.RGBA, Meta, error) {
 	ext = strings.ToLower(ext)
 	f, err := os.Open(path)
 	if err != nil {
@@ -94,12 +115,7 @@ func Thumbnail(path, ext string, maxPx int) ([]byte, Meta, error) {
 		}
 	}
 	small := Resize(img, maxPx)
-	small = Orient(small, meta.Orientation)
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, small, &jpeg.Options{Quality: 80}); err != nil {
-		return nil, meta, err
-	}
-	return out.Bytes(), meta, nil
+	return Orient(small, meta.Orientation), meta, nil
 }
 
 // Resize scales img so its long side is at most maxPx, averaging the source

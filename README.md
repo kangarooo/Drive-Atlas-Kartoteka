@@ -241,6 +241,24 @@ with name, drive, folder, size, date and camera. **Favorites** and
 Copies on unplugged drives are compared using the hashes saved earlier. Copies
 on backup drives are usually there on purpose, and nothing is ever deleted.
 
+## Clean up (v0.4, terminal version)
+
+Suggestions first; files change only through a saved plan that you apply,
+with a dry run and undo. Nothing is ever deleted, an existing file is never
+overwritten, and steps on unplugged drives wait until they are connected.
+
+| Command | What it does |
+|---|---|
+| `kart versions [--plan N] [--collect]` | Documents in several versions (`report final (2).docx`, `report_v3.docx`); older ones get clear names like `report__v2_2025-02-11_from-Desktop.docx`, in place or in `_versions/` |
+| `kart diff <drive>:<path> <drive>:<path>` | What changed: lines of text, Word, ODT, PowerPoint, PDF, HTML, RTF; cells of xlsx, ods, csv; pixels of photos (`--image diff.png`) |
+| `kart folders [--plan N]` | Folders that are copies of each other (identical, subset, overlapping, diverged), the best home folder, and a merge plan |
+| `kart flatten [--plan N\|all]` | `Shoot/Shoot` after unzipping, `New folder (2)`; DCIM, Lightroom, `.git`, RAW/Edited/Export are never touched |
+| `kart similar [--threshold 6]` | Photos that look the same (resized, re-exported, lightly edited); RAW+JPEG pairs count as one |
+| `kart pairs` | RAW+JPEG pairs and files that lost their partner |
+| `kart plans` · `kart plan <id>` · `kart apply <id> [--dry-run]` · `kart undo <id>` | Look at, try, apply and undo plans |
+
+The window app doesn't show these yet; that comes next.
+
 ## Commands
 
 | Command | What it does |

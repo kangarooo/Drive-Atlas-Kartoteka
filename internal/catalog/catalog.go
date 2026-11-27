@@ -71,6 +71,7 @@ type Entry struct {
 	Taken     int64  `json:"t,omitempty"`  // photo capture time (EXIF), unix seconds
 	Camera    string `json:"c,omitempty"`  // camera model (EXIF)
 	Thumb     bool   `json:"th,omitempty"` // a thumbnail exists for this entry
+	PHash     string `json:"ph,omitempty"` // visual fingerprint of a photo (16 hex digits), for near-duplicates
 }
 
 // Name returns the last path element.

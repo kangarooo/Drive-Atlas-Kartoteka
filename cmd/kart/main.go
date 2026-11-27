@@ -51,6 +51,18 @@ Usage:
   kart watch [--sync]          print drives as they are connected / disconnected
                                (--sync: update their catalog automatically)
   kart forget <drive>          remove a drive from the catalog (drive is untouched)
+
+Clean up (suggestions first; changes only through plans you apply, with undo):
+  kart versions [--plan N] [--collect]  documents in several versions
+  kart diff <drive>:<path> <drive>:<path>  what changed between two files
+  kart folders [--plan N]      folders that are copies of each other; merge into the best one
+  kart flatten [--plan N|all]  folders nested more than needed ("Shoot/Shoot")
+  kart similar [--threshold 6] photos that look the same (resized, re-exported)
+  kart pairs                   RAW+JPEG pairs and files that lost their partner
+  kart plans · kart plan <id> · kart plan rm <id>
+  kart apply <id> [--dry-run]  carry out a plan (steps on unplugged drives wait)
+  kart undo <id>               undo a plan
+
   kart version
 
 <drive> is a label, a label prefix or a drive ID. Catalog location: $KART_HOME
@@ -150,6 +162,26 @@ func run(args []string) error {
 		return cmdForget(st, rest)
 	case "fav", "favorites", "favourites":
 		return cmdFav(st, rest)
+	case "versions":
+		return cmdVersions(st, rest)
+	case "diff", "compare":
+		return cmdDiff(st, rest)
+	case "folders":
+		return cmdFolders(st, rest)
+	case "flatten":
+		return cmdFlatten(st, rest)
+	case "similar":
+		return cmdSimilar(st, rest)
+	case "pairs":
+		return cmdPairs(st, rest)
+	case "plans":
+		return cmdPlans(st, rest)
+	case "plan":
+		return cmdPlan(st, rest)
+	case "apply":
+		return cmdApply(st, rest)
+	case "undo":
+		return cmdUndo(st, rest)
 	}
 	return fmt.Errorf("unknown command %q – run `kart help`", cmd)
 }
