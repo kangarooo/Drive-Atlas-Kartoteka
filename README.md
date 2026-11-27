@@ -1,0 +1,219 @@
+# Drive Atlas · Kartoteka
+
+**A card index for all your drives.** Plug a drive in once, and Drive Atlas
+remembers every file and folder on it, with photo previews. When the drive is
+back on the shelf you can still browse it, search it and see which drive holds
+the file you need.
+
+Built for photographers and anyone with a drawer full of external drives.
+It runs in the terminal on **Windows, macOS and Linux** and ships as a single
+small file with no dependencies. The command is `kart`.
+
+> *Kartotēka* is Latvian for "card index". The name is pronounced *kar-to-TEH-ka*.
+
+```
+ Drive Atlas · Kartoteka                                                    2 online · 3 offline
+ DRIVES                    │ Weddings SSD:/Clients/Smith/2024-06-14 │ IMG_0002.JPG
+ ● Weddings SSD            │ ◩ IMG_0001.JPG        23 MB 2024-06-14 │ ● Weddings SSD
+ ● Archive 2023            │ ◩ IMG_0002.JPG        24 MB 2024-06-14 │
+ ○ Backup HDD #1           │ ◪ IMG_0002.CR3        41 MB 2024-06-14 │ Size       24 MB
+ ○ Client – Jones          │                                        │ Taken      2024-06-14 15:30
+ CONNECTED, NOT ADDED      │                                        │ Camera     Canon EOS R5
+ + EOS_DIGITAL             │                                        │ Copies elsewhere: 1
+                           │                                        │   Backup HDD #1: Smith/IMG_0002.JPG
+                           │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
+```
+
+## What it does (v0.1)
+
+- **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
+  gives it a stable identity across drive letters, mount points and computers.
+  Camera cards, client drives and read-only disks can skip the marker
+  (`--no-marker`); they are then recognised by a fingerprint (volume UUID or
+  serial, capacity and file system). If a drive has been cloned, the copy is
+  detected and gets its own identity.
+- **Works offline.** The full folder tree of each drive is stored on your
+  computer. Unplugged drives stay browsable (`○`) and show when they were
+  last seen and where they are kept ("shelf B").
+- **Previews.** One cover picture per folder by default (a frame from the
+  middle of the folder, since the first is often a test shot), or a small
+  preview for every photo with `--thumbs all`. Previews are drawn right in the
+  terminal and remain available while the drive is unplugged. EXIF thumbnails
+  and the JPEG previews embedded in RAW files (CR2, NEF, ARW, DNG, PEF, …) are
+  used, so scanning is fast.
+- **Photo metadata.** Capture date, camera model and orientation are read from
+  EXIF.
+- **Search across all drives**, connected or not:
+  `kart search smith ext:cr2,jpg date:2024-06 drive:weddings size>20mb`
+- **Duplicates across drives.** Files are compared by size, then a quick hash,
+  then a full SHA-256. Hashes are saved, so copies on offline drives are found
+  too. Nothing is deleted.
+- **Open files in their usual apps**, or show them in Explorer, Finder or
+  your file manager.
+- **Connect/disconnect detection**: the UI and `kart watch` notice drives
+  being plugged in and unplugged.
+
+## Install
+
+Download the file for your system from
+[Releases](https://github.com/kangarooo/Drive-Atlas-Kartoteka/releases):
+
+| System | File |
+|---|---|
+| Windows (Intel/AMD) | `kart-windows-amd64.exe` |
+| Windows (ARM) | `kart-windows-arm64.exe` |
+| macOS (Apple Silicon) | `kart-darwin-arm64` |
+| macOS (Intel) | `kart-darwin-amd64` |
+| Linux | `kart-linux-amd64` / `kart-linux-arm64` |
+
+On macOS and Linux run `chmod +x kart-*`, then move the file somewhere on your
+`PATH` (e.g. `~/.local/bin/kart`). On Windows, use Windows Terminal to get
+colours and image previews.
+
+Or build it yourself (Go 1.24+):
+
+```sh
+go install github.com/kangarooo/drive-atlas-kartoteka/cmd/kart@latest
+```
+
+## Quick start
+
+```sh
+kart drives                                   # what's connected, what's catalogued
+kart add /Volumes/WD_PASSPORT --label "Weddings 2024 – SSD #3" --location "shelf B"
+kart add E:\ --label "Archive 2023" --thumbs all   # Windows, previews for every photo
+kart add /media/janis/EOS_DIGITAL --no-marker      # camera card: don't write to it
+kart                                          # open the interactive UI
+```
+
+Then unplug the drive. It's still there:
+
+```sh
+kart search IMG_0423
+kart ls "weddings:Clients/Smith"
+kart dupes
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `kart` | Interactive UI (drives · files · preview) |
+| `kart drives [--json]` | List catalogued drives (online/offline) and new connected ones |
+| `kart add <path>` | Register the drive containing `<path>` and scan it. Use `--label`, `--location`, `--role`, `--no-marker`, `--thumbs none\|cover\|all`, `--hash none\|quick\|full`, `--whole`, `--no-scan` |
+| `kart scan [drive…]` | Rescan connected drives (all of them if none is given) |
+| `kart ls <drive>[:folder] [-r]` | List a folder from the catalog, even offline |
+| `kart search <query>` | Search every drive (`--limit N`, `--json`) |
+| `kart dupes` | Duplicate files across drives (`--min-size`, `--quick`, `--drive`, `--json`) |
+| `kart open <drive>:<path>` | Open a file in its default app |
+| `kart label <drive> <new label>` | Rename (also updates the marker on the drive) |
+| `kart info <drive>` | Details; set `--location`, `--notes`, `--role` |
+| `kart watch` | Print drives as they connect / disconnect |
+| `kart forget <drive>` | Remove from the catalog (the drive itself is not touched) |
+
+`<drive>` can be the label, the start of the label, or the drive ID.
+
+If `kart add` is given a folder instead of the drive root, only that folder is
+scanned. Add `--whole` to scan the entire drive.
+
+### Search syntax
+
+| Example | Meaning |
+|---|---|
+| `smith wedding` | all words appear in the path |
+| `-proof` | word must not appear |
+| `"grey card"` | exact phrase |
+| `ext:jpg,cr2` | extensions |
+| `type:raw` | `image`, `raw`, `photo` (image + raw), `video`, `audio`, `doc`, `archive` |
+| `drive:archive` | drive label contains |
+| `online` / `offline` | only connected / disconnected drives |
+| `size>100mb` `size<2g` | file size |
+| `date:2024` `date:2024-06` `date:2024-06-14` | capture date (EXIF), else modified date |
+| `after:2024-01-01` `before:2025` | date range |
+| `camera:r5` | camera model contains |
+| `dir` / `file` | only folders / only files |
+
+### Keys in the UI
+
+| Key | Action |
+|---|---|
+| `↑ ↓` / `j k`, `PgUp PgDn`, `g G` | move |
+| `Enter` / `→` | open folder · open file in its app · add a new drive |
+| `←` / `Backspace` | up one folder |
+| `Tab` | switch between drives and files |
+| `/` | search all drives |
+| `o` / `O` | open / show in file manager |
+| `r` | rescan the drive |
+| `L` / `W` | change label / where the drive is kept |
+| `p` | toggle the preview panel |
+| `R` | refresh the drive list |
+| `?` | help · `q` quit |
+
+## Where the catalog lives
+
+| System | Folder |
+|---|---|
+| Windows | `%AppData%\drive-atlas` |
+| macOS | `~/Library/Application Support/drive-atlas` |
+| Linux | `~/.config/drive-atlas` |
+
+Set `KART_HOME` to use another folder. You can put it in Dropbox or Syncthing
+to share one catalog between computers.
+
+Contents: `drives.json` (labels, identities), `files/<drive>.jsonl.gz` (one line
+per file, compressed), and `thumbs/<drive>/` (previews of about 4–15 KB each).
+100 000 files take about 3–5 MB of catalog. Previews for every photo add about
+1–1.5 GB per 100 000 photos.
+
+## Safety
+
+- v0.1 **never changes, moves or deletes** your files. The only thing it
+  writes to a drive is the small hidden `.kart-id` marker, and only when a
+  drive is added (skip it with `--no-marker`). No marker is ever written to
+  the system disk.
+- Duplicate search only reports.
+- A journal for undoing file operations is already part of the catalog format,
+  ready for the reorganisation features below.
+
+## Roadmap
+
+- **v0.2** · Bulk renaming with templates (`{date}_{client}_{seq}`) with a
+  preview and an undo log
+- **v0.3** · Near-duplicates (visual fingerprints), RAW+JPEG pairs, document
+  version families with diffs, and folder merge / flatten suggestions
+  (dry run and undo)
+- **v0.4** · Bulk resize/convert/watermark, GPS stripping, and uploads to
+  WordPress (folder → gallery) and via rclone (S3, B2, Drive, …)
+- **v0.5** · Memory-card offload to two drives with checksums, backup status
+  ("this shoot exists on only one drive"), and drive health warnings
+- **v0.6** · "Before reinstall" backup to a drive or the cloud (restic/kopia),
+  with a restore wizard
+- **v1.0** · Desktop app (Wails), plugins, culling mode with XMP ratings,
+  Lightroom catalog awareness, QR labels for drives, local AI search
+
+## Development
+
+```sh
+go test ./...
+go build -o kart ./cmd/kart
+```
+
+The code uses only the Go standard library: the terminal handling, EXIF
+reader and image previews are built in. That keeps builds reproducible and
+the binary around 3 MB.
+
+```
+cmd/kart          command-line interface
+internal/catalog  on-disk catalog (drives, file lists, thumbnails, journal)
+internal/drives   volume listing per OS, .kart-id markers, fingerprints, watcher
+internal/scan     walking drives, metadata, preview generation
+internal/media    file kinds, EXIF/TIFF reader, embedded RAW previews, resizing
+internal/dupes    staged duplicate detection across drives
+internal/query    search language
+internal/tui      interactive terminal UI
+internal/term     raw terminal mode and key parsing (Unix + Windows)
+```
+
+## License
+
+MIT

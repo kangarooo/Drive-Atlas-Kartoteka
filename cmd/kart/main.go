@@ -1,0 +1,828 @@
+// Command kart is Drive Atlas · Kartoteka: a card index for all your drives.
+//
+// It remembers what is on every drive you plug in, so you can browse and
+// search files – with previews – even after the drive is back on the shelf.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/dupes"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/format"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/opener"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/query"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/scan"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/term"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/tui"
+)
+
+// Version is set at build time with -ldflags "-X main.Version=v0.1.0".
+var Version = "dev"
+
+const usage = `Drive Atlas · Kartoteka (kart) – a card index for all your drives
+
+Usage:
+  kart                         open the interactive terminal UI
+  kart drives                  list catalogued drives (online/offline) and new ones
+  kart add <path> [flags]      add the drive containing <path> and scan it
+  kart scan [drive] [flags]    rescan a connected drive (all connected if omitted)
+  kart ls <drive>[:folder]     list a folder from the catalog (works offline)
+  kart search <query…>         search all drives, e.g. kart search ext:cr2 smith
+  kart dupes [flags]           find duplicate files across all drives
+  kart open <drive>:<path>     open a file in its usual app (drive must be connected)
+  kart label <drive> <label>   rename a drive (also updates its .kart-id marker)
+  kart info <drive> [flags]    show details; set --location, --notes, --role
+  kart watch                   print drives as they are connected / disconnected
+  kart forget <drive>          remove a drive from the catalog (drive is untouched)
+  kart version
+
+<drive> is a label, a label prefix or a drive ID. Catalog location: $KART_HOME
+or your config folder (see "kart version").
+
+Search syntax: words, -exclude, ext:jpg,cr2  type:raw|photo|video|doc
+  drive:<label>  online  offline  size>10mb  size<1g  date:2024-06
+  after:2024-01-01  before:2025  camera:r5  dir  file
+`
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		fmt.Fprintln(os.Stderr, "kart:", err)
+		os.Exit(1)
+	}
+}
+
+func openStore() (*catalog.Store, error) {
+	home, err := catalog.DefaultHome()
+	if err != nil {
+		return nil, err
+	}
+	return catalog.Open(home)
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		st, err := openStore()
+		if err != nil {
+			return err
+		}
+		return tui.Run(st)
+	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "-h", "--help", "help":
+		fmt.Print(usage)
+		return nil
+	case "version", "--version", "-v":
+		home, _ := catalog.DefaultHome()
+		fmt.Printf("kart %s\ncatalog: %s\n", Version, home)
+		return nil
+	case "ui", "tui":
+		st, err := openStore()
+		if err != nil {
+			return err
+		}
+		return tui.Run(st)
+	}
+	st, err := openStore()
+	if err != nil {
+		return err
+	}
+	switch cmd {
+	case "drives", "list":
+		return cmdDrives(st, rest)
+	case "add":
+		return cmdAdd(st, rest)
+	case "scan":
+		return cmdScan(st, rest)
+	case "ls":
+		return cmdLs(st, rest)
+	case "search", "find":
+		return cmdSearch(st, rest)
+	case "dupes", "duplicates":
+		return cmdDupes(st, rest)
+	case "open":
+		return cmdOpen(st, rest)
+	case "label", "rename":
+		return cmdLabel(st, rest)
+	case "info":
+		return cmdInfo(st, rest)
+	case "watch":
+		return cmdWatch(st, rest)
+	case "forget":
+		return cmdForget(st, rest)
+	}
+	return fmt.Errorf("unknown command %q – run `kart help`", cmd)
+}
+
+// parseFlags lets flags appear before or after positional arguments.
+func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos, nil
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+func color(s, c string) string {
+	if !term.IsTerminal() || os.Getenv("NO_COLOR") != "" {
+		return s
+	}
+	return c + s + "\x1b[0m"
+}
+
+// ---------- drives ----------
+
+func cmdDrives(st *catalog.Store, args []string) error {
+	fs := flag.NewFlagSet("drives", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "output JSON")
+	if _, err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	online, matches, err := drives.Connected(st)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "warning: could not list connected drives:", err)
+	}
+	drives.TouchConnected(st, matches)
+	ds := st.Drives()
+	if *asJSON {
+		type row struct {
+			catalog.Drive
+			Online bool   `json:"online"`
+			Mount  string `json:"mount,omitempty"`
+		}
+		var out []row
+		for _, d := range ds {
+			v, on := online[d.ID]
+			out = append(out, row{Drive: d, Online: on, Mount: v.MountPoint})
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(out)
+	}
+	if len(ds) == 0 {
+		fmt.Println("No drives in the catalog yet.")
+	} else {
+		fmt.Println(color("CATALOGUED DRIVES", "\x1b[1m"))
+		sort.SliceStable(ds, func(i, j int) bool {
+			_, a := online[ds[i].ID]
+			_, b := online[ds[j].ID]
+			return a && !b
+		})
+		for _, d := range ds {
+			v, on := online[d.ID]
+			status := color("○ offline", "\x1b[90m") + "  seen " + format.Ago(d.LastSeen)
+			if on {
+				status = color("● online ", "\x1b[32m") + "  at " + v.MountPoint
+			}
+			loc := ""
+			if d.Location != "" {
+				loc = "  📍 " + d.Location
+			}
+			fmt.Printf("  %-28s %s\n", format.Fit(d.Label, 28), status)
+			fmt.Printf("  %-28s %s files · %s · scanned %s · id %s%s\n", "",
+				format.Int(d.FileCount), format.USize(d.TotalBytes), format.Ago(d.LastScan), shortID(d.ID), loc)
+		}
+	}
+	var fresh []drives.Match
+	for _, m := range matches {
+		if m.Drive == nil {
+			fresh = append(fresh, m)
+		}
+	}
+	if len(fresh) > 0 {
+		fmt.Println()
+		fmt.Println(color("CONNECTED, NOT ADDED YET", "\x1b[1m"))
+		for _, m := range fresh {
+			v := m.Volume
+			extra := ""
+			if m.Marker != nil {
+				extra = fmt.Sprintf("  (has %s from another catalog: %q)", drives.MarkerName, m.Marker.Label)
+			}
+			if m.Clone {
+				extra = "  ⚠ looks like a clone of another connected drive"
+			}
+			kind := ""
+			if v.System {
+				kind = " [system]"
+			} else if v.Removable {
+				kind = " [removable]"
+			}
+			fmt.Printf("  + %-26s %s  %s %s%s%s\n", format.Fit(v.Display(), 26), v.MountPoint,
+				format.USize(v.Capacity), v.FSType, kind, extra)
+		}
+		fmt.Println("\n  Add one with:  kart add <mount point> --label \"My label\"")
+	}
+	return nil
+}
+
+// ---------- add / scan ----------
+
+func scanFlags(fs *flag.FlagSet) (*string, *string, *bool, *bool) {
+	thumbs := fs.String("thumbs", "cover", "previews to keep: none, cover (one per folder) or all (every photo)")
+	hash := fs.String("hash", "none", "precompute hashes for offline duplicate search: none, quick or full")
+	noExif := fs.Bool("no-exif", false, "don't read photo metadata")
+	skipHidden := fs.Bool("skip-hidden", false, "skip hidden files and folders")
+	return thumbs, hash, noExif, skipHidden
+}
+
+func cmdAdd(st *catalog.Store, args []string) error {
+	fs := flag.NewFlagSet("add", flag.ContinueOnError)
+	label := fs.String("label", "", "label for the drive, e.g. \"Weddings 2024 – SSD #3\"")
+	location := fs.String("location", "", "where the drive is kept, e.g. \"shelf B\"")
+	role := fs.String("role", "", "working, archive, backup or system")
+	noMarker := fs.Bool("no-marker", false, "don't write the hidden .kart-id file (use for camera cards / client drives)")
+	noScan := fs.Bool("no-scan", false, "only register, don't scan")
+	whole := fs.Bool("whole", false, "scan the whole drive even if <path> is a sub-folder")
+	thumbs, hash, noExif, skipHidden := scanFlags(fs)
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: kart add <path> [--label L] [--location L] [--no-marker] [--thumbs cover|all|none]")
+	}
+	target, err := filepath.Abs(pos[0])
+	if err != nil {
+		return err
+	}
+	vol, err := drives.ResolveMount(target)
+	if err != nil {
+		return err
+	}
+	d, warn, err := drives.Register(st, vol, *label, *noMarker)
+	if err != nil {
+		return err
+	}
+	if *location != "" || *role != "" {
+		_ = st.UpdateDrive(d.ID, func(dd *catalog.Drive) {
+			if *location != "" {
+				dd.Location = *location
+			}
+			if *role != "" {
+				dd.Role = *role
+			}
+		})
+	}
+	if warn != "" {
+		fmt.Fprintln(os.Stderr, "warning:", warn)
+	}
+	fmt.Printf("Added %s (%s at %s, id %s)\n", color(d.Label, "\x1b[1m"), format.USize(vol.Capacity), vol.MountPoint, d.ID)
+	if *noScan {
+		return nil
+	}
+	sub := ""
+	if !*whole {
+		if rel, err := filepath.Rel(vol.MountPoint, target); err == nil && rel != "." {
+			sub = filepath.ToSlash(rel)
+			fmt.Printf("Scanning only the folder %s (use --whole for the entire drive)\n", sub)
+		}
+	}
+	d, _ = st.Drive(d.ID)
+	return doScan(st, d, vol, sub, scan.Options{
+		Thumbs: scan.ThumbMode(*thumbs), Hash: *hash, NoExif: *noExif, SkipHidden: *skipHidden,
+	})
+}
+
+func cmdScan(st *catalog.Store, args []string) error {
+	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
+	thumbs, hash, noExif, skipHidden := scanFlags(fs)
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	opt := scan.Options{Thumbs: scan.ThumbMode(*thumbs), Hash: *hash, NoExif: *noExif, SkipHidden: *skipHidden}
+	online, matches, err := drives.Connected(st)
+	if err != nil {
+		return err
+	}
+	drives.TouchConnected(st, matches)
+	var targets []catalog.Drive
+	if len(pos) == 0 {
+		for _, d := range st.Drives() {
+			if _, ok := online[d.ID]; ok && !(d.Role == "system" && d.ScanRoot == "") {
+				targets = append(targets, d)
+			}
+		}
+		if len(targets) == 0 {
+			return errors.New("no catalogued drive is connected (add one with `kart add <path>`)")
+		}
+	} else {
+		for _, ref := range pos {
+			d, err := st.FindDrive(ref)
+			if err != nil {
+				return err
+			}
+			targets = append(targets, d)
+		}
+	}
+	for _, d := range targets {
+		vol, ok := online[d.ID]
+		if !ok {
+			msg := d.Label + " is not connected"
+			if d.Location != "" {
+				msg += " (location: " + d.Location + ")"
+			}
+			return errors.New(msg)
+		}
+		if err := doScan(st, d, vol, d.ScanRoot, opt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func doScan(st *catalog.Store, d catalog.Drive, vol drives.Volume, sub string, opt scan.Options) error {
+	tty := term.IsTerminal()
+	opt.Progress = func(p scan.Progress) {
+		if !tty {
+			return
+		}
+		var s string
+		if p.Phase == "thumbs" {
+			s = fmt.Sprintf("  previews %d/%d  %s", p.Thumbs, p.Total, p.Path)
+		} else {
+			s = fmt.Sprintf("  %s files  %s  %s", format.Int(int(p.Files)), format.Size(p.Bytes), p.Path)
+		}
+		w, _ := term.Size()
+		fmt.Fprintf(os.Stderr, "\r%s\x1b[K", format.Fit(s, w-1))
+	}
+	fmt.Printf("Scanning %s at %s …\n", d.Label, filepath.Join(vol.MountPoint, filepath.FromSlash(sub)))
+	res, err := scan.Drive(st, d, vol.MountPoint, sub, opt)
+	if tty {
+		fmt.Fprint(os.Stderr, "\r\x1b[K")
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("✔ %s: %s files, %s folders, %s, %d previews in %s\n", d.Label, format.Int(res.Files),
+		format.Int(res.Dirs), format.Size(res.Bytes), res.Thumbs, res.Duration.Round(10*time.Millisecond))
+	if res.Errors > 0 {
+		fmt.Printf("  %d items could not be read, e.g.:\n", res.Errors)
+		for _, e := range res.FirstErrors {
+			fmt.Println("   ", e)
+		}
+	}
+	return nil
+}
+
+// ---------- ls / search / open ----------
+
+func splitRef(s string) (string, string) {
+	// "Label:folder/sub" – but keep Windows drive letters ("E:\...") intact.
+	if i := strings.Index(s, ":"); i > 0 && !(i == 1 && len(s) > 2 && (s[2] == '\\' || s[2] == '/')) {
+		return s[:i], strings.Trim(s[i+1:], "/")
+	}
+	return s, ""
+}
+
+func cmdLs(st *catalog.Store, args []string) error {
+	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
+	recursive := fs.Bool("r", false, "list recursively")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: kart ls <drive>[:folder] [-r]")
+	}
+	ref, dir := splitRef(pos[0])
+	d, err := st.FindDrive(ref)
+	if err != nil {
+		return err
+	}
+	es, err := st.Entries(d.ID)
+	if err != nil {
+		return err
+	}
+	var rows []catalog.Entry
+	for _, e := range es {
+		if *recursive {
+			if dir == "" || e.Path == dir || strings.HasPrefix(e.Path, dir+"/") {
+				rows = append(rows, e)
+			}
+		} else if e.Dir() == dir {
+			rows = append(rows, e)
+		}
+	}
+	if len(rows) == 0 {
+		return fmt.Errorf("nothing catalogued in %s:/%s", d.Label, dir)
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if !*recursive && rows[i].IsDir != rows[j].IsDir {
+			return rows[i].IsDir
+		}
+		return strings.ToLower(rows[i].Path) < strings.ToLower(rows[j].Path)
+	})
+	for _, e := range rows {
+		name := e.Name()
+		if *recursive {
+			name = e.Path
+		}
+		if e.IsDir {
+			fmt.Printf("%9s  %16s  %s/\n", "", format.Date(e.ModTime), color(name, "\x1b[36m"))
+		} else {
+			fmt.Printf("%9s  %16s  %s\n", format.Size(e.Size), format.Date(e.ModTime), name)
+		}
+	}
+	return nil
+}
+
+func onlineSet(st *catalog.Store) map[string]bool {
+	online, _, _ := drives.Connected(st)
+	set := map[string]bool{}
+	for id := range online {
+		set[id] = true
+	}
+	return set
+}
+
+func cmdSearch(st *catalog.Store, args []string) error {
+	// Flags are picked out by hand: "-word" in a query means "exclude word".
+	limitV, asJSONV := 200, false
+	limit, asJSON := &limitV, &asJSONV
+	var pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--json" || a == "-json":
+			*asJSON = true
+		case (a == "--limit" || a == "-limit") && i+1 < len(args):
+			n, err := fmt.Sscan(args[i+1], limit)
+			if n != 1 || err != nil {
+				return fmt.Errorf("bad --limit %q", args[i+1])
+			}
+			i++
+		case strings.HasPrefix(a, "--limit="):
+			if _, err := fmt.Sscan(strings.TrimPrefix(a, "--limit="), limit); err != nil {
+				return fmt.Errorf("bad %s", a)
+			}
+		default:
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) == 0 {
+		return errors.New("usage: kart search <query…>   (see `kart help` for the syntax)")
+	}
+	q, err := query.Parse(strings.Join(pos, " "))
+	if err != nil {
+		return err
+	}
+	hits, total, err := query.Run(st, q, onlineSet(st), *limit)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		type row struct {
+			Drive   string `json:"drive"`
+			DriveID string `json:"driveId"`
+			Online  bool   `json:"online"`
+			Path    string `json:"path"`
+			Size    int64  `json:"size"`
+			Dir     bool   `json:"dir,omitempty"`
+			ModTime int64  `json:"modTime"`
+			Taken   int64  `json:"taken,omitempty"`
+		}
+		out := []row{}
+		for _, h := range hits {
+			out = append(out, row{h.Drive.Label, h.Drive.ID, h.Online, h.Entry.Path, h.Entry.Size, h.Entry.IsDir, h.Entry.ModTime, h.Entry.Taken})
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(out)
+	}
+	for _, h := range hits {
+		icon := color("○", "\x1b[90m")
+		if h.Online {
+			icon = color("●", "\x1b[32m")
+		}
+		p := h.Entry.Path
+		size := ""
+		if h.Entry.IsDir {
+			p += "/"
+		} else {
+			size = format.Size(h.Entry.Size)
+		}
+		fmt.Printf("%s %s:%s  %s\n", icon, color(h.Drive.Label, "\x1b[1m"), p, color(size, "\x1b[90m"))
+	}
+	if total > len(hits) {
+		fmt.Printf("… %s more (use --limit 0 to show all)\n", format.Int(total-len(hits)))
+	}
+	fmt.Printf("%s results\n", format.Int(total))
+	return nil
+}
+
+func cmdOpen(st *catalog.Store, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: kart open <drive>:<path>")
+	}
+	ref, rel := splitRef(args[0])
+	d, err := st.FindDrive(ref)
+	if err != nil {
+		return err
+	}
+	online, _, err := drives.Connected(st)
+	if err != nil {
+		return err
+	}
+	vol, ok := online[d.ID]
+	if !ok {
+		msg := d.Label + " is offline – connect it first"
+		if d.Location != "" {
+			msg += " (location: " + d.Location + ")"
+		}
+		return errors.New(msg)
+	}
+	p := filepath.Join(vol.MountPoint, filepath.FromSlash(d.ScanRoot), filepath.FromSlash(rel))
+	if _, err := os.Stat(p); err != nil {
+		return err
+	}
+	return opener.Open(p)
+}
+
+// ---------- dupes ----------
+
+func cmdDupes(st *catalog.Store, args []string) error {
+	fs := flag.NewFlagSet("dupes", flag.ContinueOnError)
+	minSize := fs.String("min-size", "1kb", "ignore files smaller than this")
+	quick := fs.Bool("quick", false, "compare by quick hash only (faster)")
+	limit := fs.Int("limit", 50, "maximum groups to print (0 = all)")
+	driveFilter := fs.String("drive", "", "only show groups that involve this drive")
+	asJSON := fs.Bool("json", false, "output JSON")
+	if _, err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	min, err := query.ParseSize(*minSize)
+	if err != nil {
+		return err
+	}
+	online, matches, err := drives.Connected(st)
+	if err != nil {
+		return err
+	}
+	drives.TouchConnected(st, matches)
+	mounts := map[string]string{}
+	for id, v := range online {
+		mounts[id] = v.MountPoint
+	}
+	tty := term.IsTerminal()
+	groups, err := dupes.Find(st, dupes.Options{MinSize: min, Online: mounts, QuickOnly: *quick,
+		Progress: func(done, total int) {
+			if tty {
+				fmt.Fprintf(os.Stderr, "\r  comparing %d/%d candidates\x1b[K", done, total)
+			}
+		}})
+	if tty {
+		fmt.Fprint(os.Stderr, "\r\x1b[K")
+	}
+	if err != nil {
+		return err
+	}
+	labels := map[string]string{}
+	for _, d := range st.Drives() {
+		labels[d.ID] = d.Label
+	}
+	if *driveFilter != "" {
+		d, err := st.FindDrive(*driveFilter)
+		if err != nil {
+			return err
+		}
+		var kept []dupes.Group
+		for _, g := range groups {
+			for _, m := range g.Members {
+				if m.DriveID == d.ID {
+					kept = append(kept, g)
+					break
+				}
+			}
+		}
+		groups = kept
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(groups)
+	}
+	var wasted int64
+	for _, g := range groups {
+		wasted += g.Wasted()
+	}
+	for i, g := range groups {
+		if *limit > 0 && i >= *limit {
+			fmt.Printf("… %d more groups (use --limit 0)\n", len(groups)-i)
+			break
+		}
+		kind := "identical"
+		if !g.Exact {
+			kind = "very likely identical (some copies offline, compared by quick hash)"
+		}
+		fmt.Printf("%s  %d copies · %s each · %s\n", color(path.Base(g.Members[0].Path), "\x1b[1m"),
+			len(g.Members), format.Size(g.Size), kind)
+		for _, m := range g.Members {
+			icon := color("○", "\x1b[90m")
+			if m.Online {
+				icon = color("●", "\x1b[32m")
+			}
+			fmt.Printf("   %s %s:%s\n", icon, labels[m.DriveID], m.Path)
+		}
+	}
+	fmt.Printf("\n%d duplicate groups · %s could be freed\n", len(groups), format.Size(wasted))
+	fmt.Println("Nothing was changed. Copies on backup drives are usually there on purpose.")
+	return nil
+}
+
+// ---------- label / info / forget / watch ----------
+
+func cmdLabel(st *catalog.Store, args []string) error {
+	if len(args) < 2 {
+		return errors.New("usage: kart label <drive> <new label>")
+	}
+	d, err := st.FindDrive(args[0])
+	if err != nil {
+		return err
+	}
+	label := strings.Join(args[1:], " ")
+	if err := st.UpdateDrive(d.ID, func(dd *catalog.Drive) { dd.Label = label }); err != nil {
+		return err
+	}
+	online, _, _ := drives.Connected(st)
+	if vol, ok := online[d.ID]; ok {
+		if m, err := drives.ReadMarker(vol.MountPoint); err == nil && m.ID == d.ID {
+			m.Label = label
+			if err := drives.WriteMarker(vol.MountPoint, m); err != nil {
+				fmt.Fprintln(os.Stderr, "warning: could not update marker:", err)
+			}
+		}
+	}
+	fmt.Printf("%s → %s\n", d.Label, label)
+	return nil
+}
+
+func cmdInfo(st *catalog.Store, args []string) error {
+	fs := flag.NewFlagSet("info", flag.ContinueOnError)
+	location := fs.String("location", "\x00", "set where the drive is kept")
+	notes := fs.String("notes", "\x00", "set free-text notes")
+	role := fs.String("role", "\x00", "set role: working, archive, backup, system")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: kart info <drive> [--location L] [--notes N] [--role R]")
+	}
+	d, err := st.FindDrive(pos[0])
+	if err != nil {
+		return err
+	}
+	if *location != "\x00" || *notes != "\x00" || *role != "\x00" {
+		if err := st.UpdateDrive(d.ID, func(dd *catalog.Drive) {
+			if *location != "\x00" {
+				dd.Location = *location
+			}
+			if *notes != "\x00" {
+				dd.Notes = *notes
+			}
+			if *role != "\x00" {
+				dd.Role = *role
+			}
+		}); err != nil {
+			return err
+		}
+		d, _ = st.Drive(d.ID)
+	}
+	online, _, _ := drives.Connected(st)
+	vol, on := online[d.ID]
+	kv := func(k, v string) {
+		if v != "" {
+			fmt.Printf("  %-10s %s\n", k, v)
+		}
+	}
+	fmt.Println(color(d.Label, "\x1b[1m"))
+	if on {
+		kv("Status", "● connected at "+vol.MountPoint)
+	} else {
+		kv("Status", "○ offline, last seen "+format.Ago(d.LastSeen)+" at "+d.LastMount)
+	}
+	kv("Location", d.Location)
+	kv("Role", d.Role)
+	kv("Notes", d.Notes)
+	kv("Files", format.Int(d.FileCount)+" ("+format.USize(d.TotalBytes)+")")
+	kv("Capacity", format.USize(d.Capacity))
+	kv("FS", d.FSType)
+	kv("Scanned", format.Ago(d.LastScan))
+	kv("Folder", d.ScanRoot)
+	kv("UUID", d.UUID)
+	kv("Hardware", d.HardwareID)
+	ident := "fingerprint"
+	if d.HasMarker {
+		ident = drives.MarkerName + " marker"
+	}
+	kv("Identity", ident)
+	kv("ID", d.ID)
+	return nil
+}
+
+func cmdForget(st *catalog.Store, args []string) error {
+	fs := flag.NewFlagSet("forget", flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "don't ask for confirmation")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: kart forget <drive> [--yes]")
+	}
+	d, err := st.FindDrive(pos[0])
+	if err != nil {
+		return err
+	}
+	if !*yes {
+		fmt.Printf("Remove %s (%s files) from the catalog? Files on the drive are not touched. [y/N] ",
+			d.Label, format.Int(d.FileCount))
+		var ans string
+		fmt.Scanln(&ans)
+		if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" && a != "j" && a != "jā" {
+			fmt.Println("Cancelled.")
+			return nil
+		}
+	}
+	if err := st.RemoveDrive(d.ID); err != nil {
+		return err
+	}
+	fmt.Println("Forgot", d.Label)
+	return nil
+}
+
+func cmdWatch(st *catalog.Store, _ []string) error {
+	var w drives.Watcher
+	if _, _, err := w.Poll(); err != nil {
+		return err
+	}
+	fmt.Println("Watching for drives… (Ctrl+C to stop)")
+	for {
+		time.Sleep(2 * time.Second)
+		evs, _, err := w.Poll()
+		if err != nil {
+			return err
+		}
+		if len(evs) == 0 {
+			continue
+		}
+		_ = st.Reload()
+		online, matches, _ := drives.Connected(st)
+		drives.TouchConnected(st, matches)
+		for _, e := range evs {
+			name := e.Volume.Display()
+			known := false
+			for id, v := range online {
+				if v.MountPoint == e.Volume.MountPoint {
+					if d, ok := st.Drive(id); ok {
+						name, known = d.Label, true
+					}
+				}
+			}
+			ts := time.Now().Format("15:04:05")
+			if e.Connected {
+				extra := ""
+				if !known {
+					extra = "  (new – add with: kart add " + e.Volume.MountPoint + ")"
+				}
+				fmt.Printf("%s  🔌 connected     %s at %s%s\n", ts, name, e.Volume.MountPoint, extra)
+			} else {
+				for _, d := range st.Drives() {
+					if d.LastMount == e.Volume.MountPoint {
+						name = d.Label
+					}
+				}
+				fmt.Printf("%s  ⏏  disconnected  %s (still searchable offline)\n", ts, name)
+			}
+		}
+	}
+}
+
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}

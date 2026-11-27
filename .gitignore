@@ -1,0 +1,5 @@
+/kart
+/kart.exe
+/dist/
+*.test
+.DS_Store

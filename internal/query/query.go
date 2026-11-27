@@ -1,0 +1,300 @@
+// Package query implements the search language used by `kart search` and
+// the "/" search in the terminal UI.
+//
+//	smith wedding                 all words must appear in the path
+//	-proof                        word must NOT appear
+//	"grey card"                   phrase
+//	ext:jpg,cr2                   extension(s)
+//	type:raw                      image, raw, photo, video, audio, doc, archive
+//	drive:weddings                drive label/ID prefix
+//	online / offline              only connected / disconnected drives
+//	size>10mb  size<2g            file size
+//	date:2024  date:2024-06       capture date (EXIF) or modified date
+//	after:2024-01-01 before:2025  date range
+//	camera:r5                     camera model contains
+//	dir  /  file                  only folders / only files
+package query
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/media"
+)
+
+// Query is a parsed search.
+type Query struct {
+	Terms    []string
+	Not      []string
+	Exts     map[string]bool
+	Types    map[string]bool
+	Drive    string
+	Online   int // 0 any, 1 online only, -1 offline only
+	MinSize  int64
+	MaxSize  int64
+	After    time.Time
+	Before   time.Time
+	Camera   string
+	DirsOnly bool
+	FileOnly bool
+}
+
+// Empty reports whether the query has no conditions at all.
+func (q Query) Empty() bool {
+	return len(q.Terms) == 0 && len(q.Not) == 0 && len(q.Exts) == 0 && len(q.Types) == 0 &&
+		q.Drive == "" && q.Online == 0 && q.MinSize == 0 && q.MaxSize == 0 &&
+		q.After.IsZero() && q.Before.IsZero() && q.Camera == "" && !q.DirsOnly && !q.FileOnly
+}
+
+// Parse parses a query string.
+func Parse(s string) (Query, error) {
+	q := Query{}
+	for _, tok := range tokenize(s) {
+		low := strings.ToLower(tok)
+		key, val, hasKey := cutKey(low)
+		switch {
+		case low == "online":
+			q.Online = 1
+		case low == "offline":
+			q.Online = -1
+		case low == "dir" || low == "dirs" || low == "folder" || low == "folders":
+			q.DirsOnly = true
+		case low == "file" || low == "files":
+			q.FileOnly = true
+		case strings.HasPrefix(low, "size>") || strings.HasPrefix(low, "size>="):
+			n, err := ParseSize(strings.TrimLeft(low[4:], ">="))
+			if err != nil {
+				return q, err
+			}
+			q.MinSize = n
+		case strings.HasPrefix(low, "size<") || strings.HasPrefix(low, "size<="):
+			n, err := ParseSize(strings.TrimLeft(low[4:], "<="))
+			if err != nil {
+				return q, err
+			}
+			q.MaxSize = n
+		case hasKey && key == "ext":
+			if q.Exts == nil {
+				q.Exts = map[string]bool{}
+			}
+			for _, e := range strings.Split(val, ",") {
+				if e = strings.TrimPrefix(strings.TrimSpace(e), "."); e != "" {
+					q.Exts[e] = true
+				}
+			}
+		case hasKey && key == "type":
+			if q.Types == nil {
+				q.Types = map[string]bool{}
+			}
+			for _, t := range strings.Split(val, ",") {
+				t = strings.TrimSpace(t)
+				if t == "photo" || t == "photos" {
+					q.Types["image"], q.Types["raw"] = true, true
+					continue
+				}
+				q.Types[strings.TrimSuffix(t, "s")] = true
+			}
+		case hasKey && key == "drive":
+			q.Drive = val
+		case hasKey && key == "camera":
+			q.Camera = val
+		case hasKey && key == "date":
+			a, b, err := parseDateRange(val)
+			if err != nil {
+				return q, err
+			}
+			q.After, q.Before = a, b
+		case hasKey && key == "after":
+			a, _, err := parseDateRange(val)
+			if err != nil {
+				return q, err
+			}
+			q.After = a
+		case hasKey && key == "before":
+			a, _, err := parseDateRange(val)
+			if err != nil {
+				return q, err
+			}
+			q.Before = a
+		case strings.HasPrefix(low, "-") && len(low) > 1:
+			q.Not = append(q.Not, low[1:])
+		default:
+			q.Terms = append(q.Terms, low)
+		}
+	}
+	return q, nil
+}
+
+func cutKey(tok string) (string, string, bool) {
+	i := strings.IndexByte(tok, ':')
+	if i <= 0 || i == len(tok)-1 {
+		return "", "", false
+	}
+	return tok[:i], tok[i+1:], true
+}
+
+func tokenize(s string) []string {
+	var out []string
+	var cur strings.Builder
+	inQuote := false
+	for _, r := range s {
+		switch {
+		case r == '"':
+			inQuote = !inQuote
+		case unicode.IsSpace(r) && !inQuote:
+			if cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+// ParseSize parses "10mb", "1.5G", "500k", "123".
+func ParseSize(s string) (int64, error) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	s = strings.TrimSuffix(s, "b")
+	mult := float64(1)
+	if s != "" {
+		switch s[len(s)-1] {
+		case 'k':
+			mult, s = 1<<10, s[:len(s)-1]
+		case 'm':
+			mult, s = 1<<20, s[:len(s)-1]
+		case 'g':
+			mult, s = 1<<30, s[:len(s)-1]
+		case 't':
+			mult, s = 1<<40, s[:len(s)-1]
+		}
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil {
+		return 0, fmt.Errorf("bad size %q", s)
+	}
+	return int64(f * mult), nil
+}
+
+// parseDateRange turns "2024", "2024-06" or "2024-06-14" into [start, end).
+func parseDateRange(s string) (time.Time, time.Time, error) {
+	for _, l := range []struct {
+		layout string
+		add    func(time.Time) time.Time
+	}{
+		{"2006-01-02", func(t time.Time) time.Time { return t.AddDate(0, 0, 1) }},
+		{"2006-01", func(t time.Time) time.Time { return t.AddDate(0, 1, 0) }},
+		{"2006", func(t time.Time) time.Time { return t.AddDate(1, 0, 0) }},
+	} {
+		if t, err := time.ParseInLocation(l.layout, s, time.Local); err == nil {
+			return t, l.add(t), nil
+		}
+	}
+	return time.Time{}, time.Time{}, fmt.Errorf("bad date %q (use 2024, 2024-06 or 2024-06-14)", s)
+}
+
+// MatchDrive reports whether drive-level conditions match.
+func (q Query) MatchDrive(d catalog.Drive, online bool) bool {
+	if q.Online == 1 && !online || q.Online == -1 && online {
+		return false
+	}
+	if q.Drive != "" {
+		l := strings.ToLower(d.Label)
+		if !strings.HasPrefix(l, q.Drive) && !strings.Contains(l, q.Drive) && !strings.HasPrefix(d.ID, q.Drive) {
+			return false
+		}
+	}
+	return true
+}
+
+// MatchEntry reports whether an entry matches the entry-level conditions.
+func (q Query) MatchEntry(e catalog.Entry) bool {
+	if q.DirsOnly && !e.IsDir || q.FileOnly && e.IsDir {
+		return false
+	}
+	p := strings.ToLower(e.Path)
+	for _, t := range q.Terms {
+		if !strings.Contains(p, t) {
+			return false
+		}
+	}
+	for _, t := range q.Not {
+		if strings.Contains(p, t) {
+			return false
+		}
+	}
+	if len(q.Exts) > 0 && !q.Exts[e.Ext()] {
+		return false
+	}
+	if len(q.Types) > 0 {
+		if e.IsDir {
+			return false
+		}
+		if !q.Types[string(media.KindOf(e.Ext()))] {
+			return false
+		}
+	}
+	if q.MinSize > 0 && e.Size < q.MinSize {
+		return false
+	}
+	if q.MaxSize > 0 && (e.IsDir || e.Size > q.MaxSize) {
+		return false
+	}
+	if q.Camera != "" && !strings.Contains(strings.ToLower(e.Camera), q.Camera) {
+		return false
+	}
+	if !q.After.IsZero() || !q.Before.IsZero() {
+		ts := e.Taken
+		if ts == 0 {
+			ts = e.ModTime
+		}
+		t := time.Unix(ts, 0)
+		if !q.After.IsZero() && t.Before(q.After) {
+			return false
+		}
+		if !q.Before.IsZero() && !t.Before(q.Before) {
+			return false
+		}
+	}
+	return true
+}
+
+// Hit is a search result.
+type Hit struct {
+	Drive  catalog.Drive
+	Entry  catalog.Entry
+	Online bool
+}
+
+// Run searches every drive in the catalog. limit <= 0 means no limit.
+func Run(store *catalog.Store, q Query, online map[string]bool, limit int) ([]Hit, int, error) {
+	var hits []Hit
+	total := 0
+	for _, d := range store.Drives() {
+		on := online[d.ID]
+		if !q.MatchDrive(d, on) {
+			continue
+		}
+		es, err := store.Entries(d.ID)
+		if err != nil {
+			return hits, total, err
+		}
+		for _, e := range es {
+			if q.MatchEntry(e) {
+				total++
+				if limit <= 0 || len(hits) < limit {
+					hits = append(hits, Hit{Drive: d, Entry: e, Online: on})
+				}
+			}
+		}
+	}
+	return hits, total, nil
+}
