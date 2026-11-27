@@ -3,8 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*", "[0-9]*"]
   pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach files to (e.g. 0.1.0 or v0.1.0)"
+        required: true
 
 permissions:
   contents: read
@@ -18,6 +25,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -31,13 +40,21 @@ jobs:
           ./kart drives
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Runs for a pushed version tag, a release published on github.com,
+    # or a manual "Run workflow" with a tag.
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+    concurrency:
+      group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -47,18 +64,16 @@ jobs:
           for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=.exe
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.Version=${GITHUB_REF_NAME}" \
+              -ldflags "-s -w -X main.Version=${TAG}" \
               -o dist/kart-$os-$arch$ext ./cmd/kart
           done
           cd dist && sha256sum * > SHA256SUMS
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        # Works both for a tag pushed from git and for a release created on
-        # github.com (which creates the tag first).
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --title "Drive Atlas $GITHUB_REF_NAME"
+            gh release create "$TAG" dist/* --generate-notes --title "Drive Atlas $TAG"
           fi
