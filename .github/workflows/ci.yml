@@ -107,7 +107,7 @@ jobs:
           diskpart /s dp2.txt | Out-Null
           $env:KART_IMAGE_TEST = $vhd
           $env:KART_IMAGE_USER = 'Janis'
-          .\imgtest.exe -test.run TestRealImage -test.v
+          & .\imgtest.exe "-test.run=TestRealImage" "-test.v"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
   release:
