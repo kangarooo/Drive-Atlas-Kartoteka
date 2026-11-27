@@ -208,6 +208,14 @@ func writeTar(w io.Writer, u Unique, res *EncryptedResult, progress func(done, t
 	if err := addText("CHECKLIST.txt", checklist(u)); err != nil {
 		return err
 	}
+	if len(u.Apps) > 0 {
+		appsJSON, _ := json.MarshalIndent(u.Apps, "", "  ")
+		for name, body := range map[string]string{"INSTALLED-APPS.txt": AppsText(u.Apps), "installed-apps.csv": AppsCSV(u.Apps), "installed-apps.json": string(appsJSON)} {
+			if err := addText(name, body); err != nil {
+				return err
+			}
+		}
+	}
 	if err := addText("INSTALLED-PROGRAMS.txt", InstalledApps()); err != nil {
 		return err
 	}

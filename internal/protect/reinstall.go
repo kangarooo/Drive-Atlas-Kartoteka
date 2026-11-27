@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/apps"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
 )
 
@@ -50,7 +51,17 @@ type Unique struct {
 	Education []string        `json:"education"`
 	KeyFiles  []string        `json:"keyFiles,omitempty"` // password databases, wallets, licences
 	Paths     []string        `json:"-"`
+	Covered   []string        `json:"-"` // left out because another drive has them (still safe)
 	Scanned   time.Time       `json:"scanned"`
+	// Choices compares how much each kind of backup would take.
+	Choices []Choice `json:"choices"`
+	// Apps lists installed programs with their data and whether it is saved
+	// (filled in by WithApps).
+	Apps  []apps.App `json:"apps,omitempty"`
+	all   int64      // bytes of every user file without caches (the "main folders" choice)
+	allN  int
+	home  int64 // bytes of the whole catalogued home folder
+	homeN int
 }
 
 // UniqueGroup sums unique files under one top-level folder.
@@ -130,12 +141,17 @@ func Select(store *catalog.Store, homeDrive catalog.Drive, opt SelectOptions) (U
 		if e.Size == 0 {
 			continue
 		}
+		u.home += e.Size
+		u.homeN++
 		if cacheName(e.Path) || rebuild(e.Path) && !InLocation(e.Path, goos) {
 			u.Skipped += e.Size
 			continue
 		}
+		u.all += e.Size
+		u.allN++
 		if !opt.All && (elsewhere[fmt.Sprintf("%s:%d", strings.ToLower(e.Name()), e.Size)] || (e.Hash != "" && elsewhere["h:"+e.Hash])) {
 			u.Elsewhere += e.Size
+			u.Covered = append(u.Covered, e.Path)
 			continue
 		}
 		u.Files++
@@ -162,6 +178,7 @@ func Select(store *catalog.Store, homeDrive catalog.Drive, opt SelectOptions) (U
 		u.Groups = append(u.Groups, *g)
 	}
 	sort.Slice(u.Groups, func(i, j int) bool { return u.Groups[i].Bytes > u.Groups[j].Bytes })
+	u.Choices = choices(u, homeDrive)
 	u.Locations = FindLocations(files, sizes, goos)
 	u.AppData = AppDataOverview(files, sizes, goos)
 	if goos != "windows" {
@@ -251,6 +268,7 @@ func BackupUnique(store *catalog.Store, u Unique, t Target, progress func(done, 
 		return res, err
 	}
 	_ = os.WriteFile(filepath.Join(base, "INSTALLED-PROGRAMS.txt"), []byte(InstalledApps()), 0o644)
+	writeAppFiles(base, u)
 	_ = os.WriteFile(filepath.Join(base, "CHECKLIST.txt"), []byte(checklist(u)), 0o644)
 	b, _ := json.MarshalIndent(man, "", "  ")
 	if err := os.WriteFile(filepath.Join(base, "manifest.json"), b, 0o644); err != nil {

@@ -38,7 +38,7 @@ where a file or setting comes from. See [Names](#names-drive-atlas-uses).
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v1.4.0)
+## What it does (v1.5.0)
 
 - **Recognises every drive.** A tiny hidden `.drive-atlas-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -322,7 +322,8 @@ with rclone). The password is used once and never saved.
 | `drive-atlas backups [--all]` | Folders of photos and videos that exist on only one drive ("only here") or partly, with what one dead disk would take |
 | `drive-atlas health` | Drives over 90 % full, unplugged for 9+ months (spin them up yearly), catalogs over a year old, and the disk's own SMART verdict and bad sectors when `smartctl` is installed |
 | `drive-atlas reinstall check [--all]` | What to save before reinstalling, explained: your files that no other drive has (or, with `--all`, all your files), and the hidden places where programs keep data – browser profiles, mail, keys, Adobe/Capture One/DaVinci Resolve/Ableton/FL Studio/OBS…, game saves, dotfiles – plus an overview of the app-data folders (AppData, Library, .config) and advice: what *not* to save (system folders), and when to make a disk image instead (see [Moving to a new system](#moving-to-a-new-system-v12)) |
-| `drive-atlas reinstall backup --to <drive>:<folder> [--format …] [--all]` | Saves it, with `CHECKLIST.txt`, `INSTALLED-PROGRAMS.txt` and a manifest of checksums. Formats: `folder` (plain copies), `tar`, `tar.gz`, `tar.zst`, `tar.bz2`, `encrypted` (encrypted) |
+| `drive-atlas reinstall apps [--all] [--json\|--csv]` | Every installed program – name, version, **install date** (or last update, marked `*`), size on disk, where it came from (apt, rpm, pacman, snap, Flatpak, AppImage, Mac app, Homebrew, Windows installer, Microsoft Store) and publisher – with its data folders and a checkmark: **✓** data saved, **◐** partly, **✗** not saved, **!** outside the home folder (copy by hand), **–** no data found. Data folders are found in AppData/Library/.config *and* in places like `Documents\Adobe\Premiere Pro\<version>`, `Documents\Image-Line`, `Documents\My Games` |
+| `drive-atlas reinstall backup --to <drive>:<folder> [--format …] [--all]` | Saves it, with `CHECKLIST.txt`, `INSTALLED-APPS.txt` / `installed-apps.csv` / `installed-apps.json` (the list above), `INSTALLED-PROGRAMS.txt` and a manifest of checksums. Formats: `folder` (plain copies), `tar`, `tar.gz`, `tar.zst`, `tar.bz2`, `encrypted` (encrypted) |
 | `drive-atlas reinstall backup --rclone <remote>:<path>` | Encrypted, then uploaded to S3, Backblaze, Google Drive… (AES-256-GCM, key from your password with PBKDF2-SHA256, authenticated chunks) |
 | `drive-atlas reinstall restore <backup> [--only Documents,.ssh] [--to <folder>] [--accept-edited]` | Puts it back – all or a part, into the home folder or elsewhere – never overwriting a file that is there; every file is checked before it is moved into place |
 | `drive-atlas backup ls <backup> [folder]` · `drive-atlas backup show <backup>` | **Backup explorer**: look inside any backup (plain, tar, gz, zst, bz2, encrypted) and read its checklist |
@@ -361,6 +362,19 @@ search. The preview panel shows what a photo shows.
 | **Folder stores** | `drive-atlas folder-store write <drive>:<folder> [-r]` puts a hidden `.drive-atlas.json` in each folder with the ratings, labels and photo words of its files. It travels with the folder – moved, renamed, copied to another drive – and scans read it. Files changed or deleted by another program since are reported |
 
 ## Moving to a new system (v1.2)
+
+**How much to back up (v1.5).** `drive-atlas reinstall check` compares the
+choices with their sizes on your computer, and suggests one:
+
+| Choice | What it holds | Typical size | When |
+|---|---|---|---|
+| Whole disk (image) | everything, system and programs too | the used space of the disk – often 100–500 GB | only to go back to exactly this state; programs are better installed fresh (`drive-atlas image`) |
+| Whole home folder | all your files *with* caches and temporary files | several GB more than the next one | rarely – caches rebuild themselves |
+| **Main folders + app data** (`--all`) | Documents, Pictures, Desktop… and the data of your programs, no caches | your real data | when other drives might be lost too |
+| **Only what no other drive has** (default) | the same, minus files already on your other catalogued drives | the smallest | when your other drives are safe – suggested when they hold more than 5 % |
+
+The window app shows the same table under **Protect → Before reinstalling**, with
+a *Use this* button, and the list of installed programs with their checkmarks.
 
 **What to save.** Most people keep their files in Documents, Pictures,
 Desktop and Downloads – but programs keep data in hidden places too, and

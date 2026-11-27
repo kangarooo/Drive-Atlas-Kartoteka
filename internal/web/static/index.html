@@ -1277,7 +1277,7 @@ function renderReinstall() {
       el("div", { class: "btns" }, el("button", { onclick: () => imageAct("mount") }, "Open image"), el("button", { onclick: () => imageAct("unpack") }, "Unpack .gz/.bz2/.zst"),
         el("button", { onclick: () => imageAct("homes") }, "Find user folders"), R.mounted ? el("button", { onclick: () => imageAct("unmount") }, "Close image") : ""),
       el("div", { id: "imgOut" })));
-  if (R.check) drawCheck();
+  if (R.check) { drawCheck(); drawApps(); }
   if (R.imgHtml) $("#imgOut").replaceChildren(...R.imgHtml());
 }
 async function runReCheck() {
@@ -1294,6 +1294,16 @@ function drawCheck() {
   out.replaceChildren(
     el("div", { class: "note" }, `${u.all ? "Your files" : "Only on this computer"}: ${int(u.files)} files, ${size(u.bytes)} · ${size(u.skipped)} of caches left out` +
       (u.all ? "" : ` · ${size(u.elsewhere)} that other drives already have`) + ` · home folder catalog from ${ago(u.scanned)}`),
+    el("div", { class: "recat" }, el("b", {}, "How much to back up"),
+      el("table", { class: "list" }, el("tbody", {}, (u.choices || []).map(ch => el("tr", { class: ch.recommended ? "rec" : "" },
+        el("td", {}, ch.recommended ? el("span", { class: "tag ok" }, "suggested") : ""),
+        el("td", {}, el("b", {}, ch.name), el("div", { class: "hint" }, ch.note)),
+        el("td", { class: "num" }, size(ch.bytes)),
+        el("td", { class: "num" }, choiceDiff(u.choices, ch)),
+        el("td", {}, ch.id === "disk" ? el("span", { class: "hint" }, "use Disk images below") :
+          (ch.id === "main" && !S.re.all) || (ch.id === "unique" && S.re.all) ? el("button", { onclick: () => { S.re.all = ch.id === "main"; S.re.apps = null; runReCheck(); } }, "Use this") :
+          ch.id === "home" ? "" : el("span", { class: "tag" }, "chosen"))))))),
+    det("Installed programs – and whether their data is saved", el("div", { id: "reApps" })),
     det("Good to know before reinstalling", el("ul", {}, (u.education || []).map(t => el("li", {}, t)))),
     det(`Where programs keep your data (${(u.locations || []).length} found – included)`, ...Object.keys(byCat).map(cat => el("div", { class: "recat" }, el("b", {}, c.categories[cat] || cat),
       el("ul", {}, byCat[cat].map(l => el("li", {}, l.outside ? el("span", { class: "tag warn" }, "copy by hand") : el("span", { class: "tag ok" }, size(l.bytes)), " ", el("b", {}, l.name), " – ", l.paths.join(", "),
@@ -1302,6 +1312,41 @@ function drawCheck() {
       el("table", { class: "list" }, el("tbody", {}, a.folders.slice(0, 25).map(f => el("tr", {}, el("td", {}, f.name), el("td", { class: "num" }, int(f.files) + " files"), el("td", { class: "num" }, size(f.bytes)))))))),
     (u.dotFiles || []).length ? det("Settings files (dotfiles)", el("div", {}, u.dotFiles.map(d => d.name).join("  "))) : "",
     det("What is saved, by folder", el("table", { class: "list" }, el("tbody", {}, (u.groups || []).slice(0, 30).map(g => el("tr", {}, el("td", {}, g.folder), el("td", { class: "num" }, int(g.files) + " files"), el("td", { class: "num" }, size(g.bytes)))))))));
+}
+function choiceDiff(cs, ch) {
+  const m = (cs || []).find(x => x.id === "main"); if (!m || ch.id === "main") return "";
+  const d = ch.bytes - m.bytes; return d === 0 ? "" : (d > 0 ? "+" : "−") + size(Math.abs(d));
+}
+const appMark = { "saved": "✓", "partly": "◐", "not saved": "✗", "copy by hand": "!", "no data": "–" };
+function drawApps() {
+  const box = $("#reApps"); if (!box) return;
+  const A = S.re.apps;
+  if (!A) { box.replaceChildren(el("div", { class: "btns" }, el("button", { onclick: loadApps }, "List installed programs")),
+    el("div", { class: "hint" }, "Reads the system's program list (this can take a minute) and matches each program to its data folders – AppData, Library, ~/.config, and places like Documents/Adobe/Premiere Pro/<version>.")); return; }
+  if (A.loading) { box.replaceChildren(el("span", { class: "progress indet" }, el("i"))); return; }
+  if (A.error) { box.replaceChildren(el("div", { class: "note warn" }, A.error)); return; }
+  const f = (S.re.appFilter || "").toLowerCase();
+  const list = A.apps.filter(a => !f || (a.name + " " + (a.publisher || "") + " " + a.source).toLowerCase().includes(f));
+  const counts = {}; for (const a of A.apps) counts[a.status] = (counts[a.status] || 0) + 1;
+  box.replaceChildren(
+    el("div", { class: "note" }, `${A.apps.length} programs · ✓ ${counts["saved"] || 0} saved · ◐ ${counts["partly"] || 0} partly · ✗ ${counts["not saved"] || 0} not saved · ! ${counts["copy by hand"] || 0} copy by hand · – ${counts["no data"] || 0} no data found`),
+    el("input", { type: "text", placeholder: "filter programs…", value: S.re.appFilter || "", oninput: e => { S.re.appFilter = e.target.value; drawApps(); $("#reApps input").focus(); } }),
+    el("table", { class: "list" }, el("thead", {}, el("tr", {}, ["", "Program", "Version", "Installed", "Size", "From", "Data"].map(h => el("th", {}, h)))),
+      el("tbody", {}, list.slice(0, 400).map(a => el("tr", {},
+        el("td", { title: a.status }, appMark[a.status] || "–"),
+        el("td", {}, el("b", {}, a.name), a.publisher ? el("div", { class: "hint" }, a.publisher) : ""),
+        el("td", {}, a.version || ""),
+        el("td", { title: a.dateKind === "updated" ? "last update – first install date unknown" : "" }, a.installed && !a.installed.startsWith("0001") ? a.installed.slice(0, 10) + (a.dateKind === "updated" ? "*" : "") : ""),
+        el("td", { class: "num" }, a.size ? size(a.size) : ""),
+        el("td", {}, a.source),
+        el("td", {}, (a.data || []).map(d => el("div", { class: "hint" }, d.outside ? "! " + d.path + " – copy by hand" : `${d.saved >= d.files ? "✓" : d.saved ? "◐" : "✗"} ~/${d.path} · ${int(d.files)} files, ${size(d.bytes)}`))))))),
+    el("div", { class: "hint" }, "* last update date. The backup also keeps this list as INSTALLED-APPS.txt, installed-apps.csv and installed-apps.json."));
+}
+async function loadApps() {
+  S.re.apps = { loading: true }; drawApps();
+  try { S.re.apps = await api("/api/protect/reinstall/apps?" + qp({ all: S.re.all ? 1 : 0 })); }
+  catch (e) { S.re.apps = { error: e.message }; }
+  drawApps();
 }
 async function runReBackup() {
   const R = S.re, out = $("#reBk"), remote = (R.remote || "").trim();

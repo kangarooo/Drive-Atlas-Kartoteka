@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/apps"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/catalog"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/format"
@@ -24,6 +26,7 @@ const reinstallUsage = `usage:
   drive-atlas reinstall check [--all]
   drive-atlas reinstall backup --to <drive>:<folder> [--all] [--format folder|tar|tar.gz|tar.zst|tar.bz2|encrypted]
   drive-atlas reinstall backup --rclone <remote>:<path> [--all]  (encrypted, then uploaded)
+  drive-atlas reinstall apps [--all] [--json|--csv]   installed programs: when installed, size, and ✓ whether their data is saved
   drive-atlas reinstall restore <backup folder or file> [--only Documents,.ssh] [--to <folder>] [--accept-edited]`
 
 func cmdReinstall(st *catalog.Store, args []string) error {
@@ -37,7 +40,7 @@ func cmdReinstall(st *catalog.Store, args []string) error {
 	switch args[0] {
 	case "restore":
 		return reinstallRestore(st, home, args[1:])
-	case "check", "backup":
+	case "check", "backup", "apps":
 	default:
 		return fmt.Errorf("unknown step %q\n%s", args[0], reinstallUsage)
 	}
@@ -46,6 +49,8 @@ func cmdReinstall(st *catalog.Store, args []string) error {
 	to := fs.String("to", "", "where: <drive>:<folder> on another drive")
 	fmtName := fs.String("format", "folder", "folder (plain copies), tar, tar.gz, tar.zst, tar.bz2 or encrypted (encrypted)")
 	encrypt := fs.Bool("encrypt", false, "same as --format encrypted")
+	asJSON := fs.Bool("json", false, "apps: print JSON")
+	asCSV := fs.Bool("csv", false, "apps: print CSV (spreadsheet)")
 	remote := fs.String("rclone", "", "upload to online storage, e.g. b2:backups (encrypted unless --format says otherwise)")
 	if _, err := parseFlags(fs, args[1:]); err != nil {
 		return err
@@ -60,6 +65,23 @@ func cmdReinstall(st *catalog.Store, args []string) error {
 	}
 	if args[0] == "check" {
 		printCheck(u, hd)
+		return nil
+	}
+	fmt.Fprintln(os.Stderr, "Listing installed programs…")
+	u = protect.WithApps(st, u, apps.List(), "")
+	if args[0] == "apps" {
+		switch {
+		case *asJSON:
+			b, _ := json.MarshalIndent(u.Apps, "", "  ")
+			fmt.Println(string(b))
+		case *asCSV:
+			fmt.Print(protect.AppsCSV(u.Apps))
+		default:
+			fmt.Print(protect.AppsText(u.Apps))
+			if !*all {
+				fmt.Println("Checkmarks are for the smallest backup (only what no other drive has); add --all for a backup of all your files.")
+			}
+		}
 		return nil
 	}
 	if *to == "" && *remote == "" {
@@ -123,6 +145,11 @@ func printCheck(u protect.Unique, hd catalog.Drive) {
 		fmt.Printf(" · %s that other drives already have (add --all to take everything)", format.Size(u.Elsewhere))
 	}
 	fmt.Printf(" · home folder catalog from %s\n\n", format.Ago(u.Scanned))
+	fmt.Println(color("How much to back up", "\x1b[1m"))
+	fmt.Print(protect.ChoicesText(u.Choices))
+	fmt.Println("  → = suggested. Whole disk = an image (drive-atlas image); main folders = --all; smallest = the default.")
+	fmt.Println("  See each program and whether its data is saved:  drive-atlas reinstall apps")
+	fmt.Println()
 	for i, g := range u.Groups {
 		if i >= 15 {
 			fmt.Printf("  … %d more folders\n", len(u.Groups)-i)

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/apps"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/drives"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/ops"
 	"github.com/kangarooo/drive-atlas-kartoteka/internal/plugins"
@@ -158,6 +159,18 @@ func (s *server) handleReinstallCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"unique": u, "categories": cats, "formats": protect.Formats})
 }
 
+// handleReinstallApps lists the installed programs with their data folders
+// and whether the backup chosen (all=1: all files, else the smallest) saves them.
+func (s *server) handleReinstallApps(w http.ResponseWriter, r *http.Request) {
+	u, err := s.homeUnique(r.URL.Query().Get("all") == "1")
+	if err != nil {
+		fail(w, 409, err.Error())
+		return
+	}
+	u = protect.WithApps(s.store, u, apps.List(), "")
+	writeJSON(w, map[string]any{"apps": u.Apps})
+}
+
 func (s *server) handleReinstallBackup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Drive, Folder, Password, Remote, Format string
@@ -172,6 +185,7 @@ func (s *server) handleReinstallBackup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, err.Error())
 		return
 	}
+	u = protect.WithApps(s.store, u, apps.List(), "")
 	if req.Format == "" || req.Format == protect.FormatFolder {
 		if req.Remote != "" || req.Password != "" {
 			req.Format = protect.FormatVault

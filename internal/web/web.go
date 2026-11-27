@@ -280,6 +280,7 @@ func (s *server) routes() http.Handler {
 		"GET /api/protect/health":             s.handleProtectHealth,
 		"POST /api/protect/offload":           s.handleOffload,
 		"GET /api/protect/reinstall":          s.handleReinstallCheck,
+		"GET /api/protect/reinstall/apps":     s.handleReinstallApps,
 		"POST /api/protect/reinstall/backup":  s.handleReinstallBackup,
 		"POST /api/protect/reinstall/restore": s.handleReinstallRestore,
 		"POST /api/backup/inspect":            s.handleBackupInspect,
