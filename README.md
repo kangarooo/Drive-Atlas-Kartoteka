@@ -31,13 +31,13 @@ Linux** in two forms that share one catalog:
                            │                                        │ ▀▀▀▀▀▀▀▀ (photo preview) ▀▀▀▀▀▀▀
 ```
 
-**Contents:** [What it does](#what-it-does-v120) ·
+**Contents:** [What it does](#what-it-does-v121) ·
 [Install](#install) · [Quick start](#quick-start) ·
 [Search and filters](#search-and-filters) · [Commands](#commands) ·
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v1.2.0)
+## What it does (v1.2.1)
 
 - **Recognises every drive.** A tiny hidden `.kart-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -399,6 +399,10 @@ images*) opens a raw `.img`/`.dd` image read-only so its partitions appear as
 drives (Linux: udisks, may ask for your password; macOS: hdiutil; Windows can
 open `.vhd`/`.vhdx`/`.iso` – for raw `.img` use OSFMount or 7-Zip).
 Compressed images (`.img.gz`, `.img.bz2`, `.img.zst`) are unpacked first.
+Run as root (`sudo kart image mount …`), Linux uses `losetup` and read-only
+mounts under `/mnt/drive-atlas-*` instead. Every release is tested on real
+images: ext4 (bare and partitioned) on Linux, raw FAT32 on macOS, NTFS VHDX
+on Windows.
 `kart image homes` finds the user folders (`Users\<name>`, `home/<name>`),
 and `kart image import` copies what's missing into the new home folder –
 `AppData`, `Library` and `.config` land in the same places, where the
