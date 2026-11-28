@@ -14,6 +14,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"io"
 	"io/fs"
 	"os"
@@ -120,7 +121,7 @@ func run(name string, args ...string) ([]byte, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	out, err := hidecmd.CommandContext(ctx, name, args...).Output()
 	if err != nil && len(out) == 0 {
 		return nil, false
 	}

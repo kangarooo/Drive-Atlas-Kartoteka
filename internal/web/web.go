@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"net"
 	"net/http"
 	"os"
@@ -1246,10 +1247,10 @@ func notify(title, body string) {
 	switch runtime.GOOS {
 	case "linux", "freebsd", "openbsd", "netbsd":
 		if p, err := exec.LookPath("notify-send"); err == nil {
-			_ = exec.Command(p, title, body).Run()
+			_ = hidecmd.Command(p, title, body).Run()
 		}
 	case "darwin":
-		_ = exec.Command("osascript", "-e", "display notification "+strconv.Quote(body)+" with title "+strconv.Quote(title)).Run()
+		_ = hidecmd.Command("osascript", "-e", "display notification "+strconv.Quote(body)+" with title "+strconv.Quote(title)).Run()
 	}
 }
 

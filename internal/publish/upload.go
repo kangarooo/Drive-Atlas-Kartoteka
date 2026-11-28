@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"html"
 	"io"
 	"mime"
@@ -280,7 +281,7 @@ func Rclone(dir, remote string, out io.Writer) error {
 	if !strings.Contains(remote, ":") {
 		return errors.New(`the remote needs a name and a path, like "b2:photos/2024" (see rclone listremotes)`)
 	}
-	cmd := exec.Command(bin, "copy", "--progress", dir, remote)
+	cmd := hidecmd.Command(bin, "copy", "--progress", dir, remote)
 	cmd.Stdout, cmd.Stderr = out, out
 	return cmd.Run()
 }

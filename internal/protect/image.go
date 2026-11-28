@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"fmt"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"io"
 	"io/fs"
 	"os"
@@ -79,7 +80,7 @@ func Unpack(image, dir string) (string, error) {
 		if err != nil {
 			return "", errors.New("install the zstd program to unpack .zst images")
 		}
-		cmd := exec.Command(p, "-d", "-q", "-o", out, image)
+		cmd := hidecmd.Command(p, "-d", "-q", "-o", out, image)
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return "", fmt.Errorf("zstd: %s", strings.TrimSpace(string(b)))
 		}
@@ -131,7 +132,7 @@ func MountImage(image string) (Mounted, error) {
 		if _, err := exec.LookPath("udisksctl"); err != nil {
 			return m, errors.New("udisksctl (udisks2) is needed; or as root: losetup -fP --show -r " + abs + " and mount the partitions read-only")
 		}
-		out, err := exec.Command("udisksctl", "loop-setup", "--read-only", "-f", abs).CombinedOutput()
+		out, err := hidecmd.Command("udisksctl", "loop-setup", "--read-only", "-f", abs).CombinedOutput()
 		lm := reLoop.FindStringSubmatch(string(out))
 		if err != nil || lm == nil {
 			if strings.Contains(string(out), "NotAuthorized") {
@@ -147,13 +148,13 @@ func MountImage(image string) (Mounted, error) {
 		}
 		sort.Strings(parts)
 		for _, p := range parts {
-			out, err := exec.Command("udisksctl", "mount", "-o", "ro", "-b", p).CombinedOutput()
+			out, err := hidecmd.Command("udisksctl", "mount", "-o", "ro", "-b", p).CombinedOutput()
 			if mm := reMounted.FindStringSubmatch(strings.TrimSpace(string(out))); err == nil && mm != nil {
 				m.Volumes = append(m.Volumes, mm[1])
 			}
 		}
 	case "darwin":
-		out, err := exec.Command("hdiutil", "attach", "-readonly", "-imagekey", "diskimage-class=CRawDiskImage", abs).CombinedOutput()
+		out, err := hidecmd.Command("hdiutil", "attach", "-readonly", "-imagekey", "diskimage-class=CRawDiskImage", abs).CombinedOutput()
 		if err != nil {
 			return m, fmt.Errorf("couldn't open the image: %s", strings.TrimSpace(string(out)))
 		}
@@ -177,7 +178,7 @@ func MountImage(image string) (Mounted, error) {
 				"to mount it, or 7-Zip to take files out of it; then add the drive letter in Drive Atlas")
 		}
 		ps := fmt.Sprintf("$d = Mount-DiskImage -ImagePath '%s' -Access ReadOnly -PassThru; ($d | Get-Disk | Get-Partition | Get-Volume).DriveLetter", strings.ReplaceAll(abs, "'", "''"))
-		out, err := exec.Command("powershell", "-NoProfile", "-Command", ps).CombinedOutput()
+		out, err := hidecmd.Command("powershell", "-NoProfile", "-Command", ps).CombinedOutput()
 		if err != nil {
 			return m, fmt.Errorf("couldn't open the image: %s", strings.TrimSpace(string(out)))
 		}
@@ -201,31 +202,31 @@ func UnmountImage(m Mounted) error {
 	switch runtime.GOOS {
 	case "linux":
 		for _, v := range m.Volumes {
-			_ = exec.Command("umount", v).Run()
+			_ = hidecmd.Command("umount", v).Run()
 		}
 		if os.Geteuid() == 0 {
 			for _, v := range m.Volumes {
 				_ = os.Remove(v) // the mount points made by mountAsRoot
 			}
-			if out, err := exec.Command("losetup", "-d", m.Device).CombinedOutput(); err != nil {
+			if out, err := hidecmd.Command("losetup", "-d", m.Device).CombinedOutput(); err != nil {
 				return fmt.Errorf("%s", strings.TrimSpace(string(out)))
 			}
 			return nil
 		}
 		parts, _ := filepath.Glob(m.Device + "p*")
 		for _, p := range append(parts, m.Device) {
-			_ = exec.Command("udisksctl", "unmount", "--no-user-interaction", "-b", p).Run()
+			_ = hidecmd.Command("udisksctl", "unmount", "--no-user-interaction", "-b", p).Run()
 		}
-		if out, err := exec.Command("udisksctl", "loop-delete", "--no-user-interaction", "-b", m.Device).CombinedOutput(); err != nil {
+		if out, err := hidecmd.Command("udisksctl", "loop-delete", "--no-user-interaction", "-b", m.Device).CombinedOutput(); err != nil {
 			return fmt.Errorf("%s", strings.TrimSpace(string(out)))
 		}
 	case "darwin":
-		if out, err := exec.Command("hdiutil", "detach", m.Device).CombinedOutput(); err != nil {
+		if out, err := hidecmd.Command("hdiutil", "detach", m.Device).CombinedOutput(); err != nil {
 			return fmt.Errorf("%s", strings.TrimSpace(string(out)))
 		}
 	case "windows":
 		ps := fmt.Sprintf("Dismount-DiskImage -ImagePath '%s'", strings.ReplaceAll(m.Image, "'", "''"))
-		if out, err := exec.Command("powershell", "-NoProfile", "-Command", ps).CombinedOutput(); err != nil {
+		if out, err := hidecmd.Command("powershell", "-NoProfile", "-Command", ps).CombinedOutput(); err != nil {
 			return fmt.Errorf("%s", strings.TrimSpace(string(out)))
 		}
 	}
@@ -389,12 +390,12 @@ func dirSize(dir string) int64 {
 // mountAsRoot opens an image with losetup and mounts its partitions
 // read-only under /mnt/drive-atlas-<loop> (Linux, as root).
 func mountAsRoot(m Mounted) (Mounted, error) {
-	out, err := exec.Command("losetup", "-f", "-P", "-r", "--show", m.Image).CombinedOutput()
+	out, err := hidecmd.Command("losetup", "-f", "-P", "-r", "--show", m.Image).CombinedOutput()
 	if err != nil {
 		return m, fmt.Errorf("losetup: %s", strings.TrimSpace(string(out)))
 	}
 	m.Device = strings.TrimSpace(string(out))
-	_ = exec.Command("udevadm", "settle").Run()
+	_ = hidecmd.Command("udevadm", "settle").Run()
 	parts, _ := filepath.Glob(m.Device + "p*")
 	if len(parts) == 0 {
 		parts = []string{m.Device}
@@ -405,7 +406,7 @@ func mountAsRoot(m Mounted) (Mounted, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			continue
 		}
-		if out, err := exec.Command("mount", "-o", "ro", p, dir).CombinedOutput(); err != nil {
+		if out, err := hidecmd.Command("mount", "-o", "ro", p, dir).CombinedOutput(); err != nil {
 			_ = os.Remove(dir)
 			_ = out
 			continue
@@ -413,7 +414,7 @@ func mountAsRoot(m Mounted) (Mounted, error) {
 		m.Volumes = append(m.Volumes, dir)
 	}
 	if len(m.Volumes) == 0 {
-		_ = exec.Command("losetup", "-d", m.Device).Run()
+		_ = hidecmd.Command("losetup", "-d", m.Device).Run()
 		return m, errors.New("the image opened, but no partition could be mounted (unknown file system, or encrypted)")
 	}
 	return m, nil

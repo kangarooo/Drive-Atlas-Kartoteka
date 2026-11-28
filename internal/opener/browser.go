@@ -2,6 +2,7 @@ package opener
 
 import (
 	"errors"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"os"
 	"os/exec"
 	"runtime"
@@ -65,7 +66,7 @@ func OpenURL(url string) error {
 // xdg-open exit quickly with an error code when they fail, while a browser
 // started directly keeps running (which counts as success).
 func startAndCheck(args []string) error {
-	cmd := exec.Command(args[0], args[1:]...)
+	cmd := hidecmd.Command(args[0], args[1:]...)
 	cmd.Stdout, cmd.Stderr = nil, nil
 	if err := cmd.Start(); err != nil {
 		return err

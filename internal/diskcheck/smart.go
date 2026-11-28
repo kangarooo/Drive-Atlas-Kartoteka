@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -17,7 +18,7 @@ func run(timeout time.Duration, name string, args ...string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	out, err := hidecmd.CommandContext(ctx, name, args...).Output()
 	if len(out) > 0 {
 		return out, nil // smartctl reports problems in its exit code but still prints
 	}

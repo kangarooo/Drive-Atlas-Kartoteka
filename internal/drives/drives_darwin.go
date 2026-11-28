@@ -3,7 +3,7 @@
 package drives
 
 import (
-	"os/exec"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"regexp"
 	"strings"
 	"sync"
@@ -48,7 +48,7 @@ func diskutilInfo(device, mount string) diskInfo {
 	}
 	infoMu.Unlock()
 	var di diskInfo
-	out, err := exec.Command("diskutil", "info", "-plist", mount).Output()
+	out, err := hidecmd.Command("diskutil", "info", "-plist", mount).Output()
 	if err == nil {
 		for _, m := range plistRe.FindAllStringSubmatch(string(out), -1) {
 			key, kind, val := m[1], m[2], m[3]
@@ -129,7 +129,7 @@ func listVolumes() ([]Volume, error) {
 }
 
 func hideFile(p string) {
-	_ = exec.Command("chflags", "hidden", p).Run()
+	_ = hidecmd.Command("chflags", "hidden", p).Run()
 }
 
 func isCaseInsensitiveFS() bool { return true }
