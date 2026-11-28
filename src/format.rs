@@ -45,23 +45,23 @@ pub fn int(n: i64) -> String {
 /// "just now", "5 minutes ago", "3 days ago", or a date.
 pub fn ago(t: Option<DateTime<chrono::FixedOffset>>) -> String {
     let Some(t) = t else { return "never".into() };
-    let d = Local::now().signed_duration_since(t);
-    let s = d.num_seconds();
+    let s = Local::now().signed_duration_since(t).num_seconds();
+    let (h, d) = (s / 3600, s / 86_400);
     match s {
         i64::MIN..=59 => "just now".into(),
-        60..=3599 => plural(s / 60, "minute"),
-        3600..=86_399 => plural(s / 3600, "hour"),
-        86_400..=2_591_999 => plural(s / 86_400, "day"),
-        2_592_000..=31_535_999 => plural(s / 2_592_000, "month"),
-        _ => t.format("%Y-%m-%d").to_string(),
+        60..=3599 => format!("{} min ago", s / 60),
+        3600..=86_399 => format!("{} ago", plural(h, "hour")),
+        86_400..=2_591_999 => format!("{} ago", plural(d, "day")),
+        2_592_000..=31_535_999 => format!("{} ago", plural(d / 30, "month")),
+        _ => format!("{} ago", plural(d / 365, "year")),
     }
 }
 
 fn plural(n: i64, w: &str) -> String {
     if n == 1 {
-        format!("1 {w} ago")
+        format!("1 {w}")
     } else {
-        format!("{n} {w}s ago")
+        format!("{n} {w}s")
     }
 }
 

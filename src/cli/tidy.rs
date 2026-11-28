@@ -105,7 +105,8 @@ pub fn versions_cmd(st: &Store, drive: &str, all_types: bool, plan: &str, collec
         }
     }
     let Some(idx) = pick(plan, fams.len())? else {
-        println!("\nRename older versions: drive-atlas versions --plan <number> [--collect]");
+        println!("\nCompare two versions:  drive-atlas diff <drive>:<path> <drive>:<path>");
+        println!("Rename older versions: drive-atlas versions --plan <number> [--collect]");
         return Ok(());
     };
     let mode = if collect { versions::COLLECT } else { versions::RENAME_IN_PLACE };

@@ -75,6 +75,9 @@ enum Cmd {
     /// List a folder from the catalog (works offline): <drive>[:folder]
     Ls {
         target: String,
+        /// List recursively
+        #[arg(short = 'r')]
+        recursive: bool,
         /// Created, modified and taken dates
         #[arg(short = 'l')]
         long: bool,
@@ -84,12 +87,9 @@ enum Cmd {
     },
     /// Search all drives, e.g. drive-atlas search ext:cr2 smith
     Search {
-        #[arg(required = true)]
-        query: Vec<String>,
-        #[arg(long, default_value_t = 200)]
-        limit: usize,
-        #[arg(long)]
-        json: bool,
+        /// Words; -word leaves out matches, ext:jpg, size:>1gb, date:2024 …; also --limit N, --json
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     /// Show details of a drive; change where it is kept and notes
     Info {
@@ -101,13 +101,19 @@ enum Cmd {
         /// backup, archive, working …
         #[arg(long)]
         role: Option<String>,
+        /// true/false: rescan automatically when plugged in
         #[arg(long)]
-        auto_sync: Option<bool>,
+        auto_sync: Option<String>,
     },
     /// Rename a drive (also updates its .drive-atlas-id marker when connected)
     Label { drive: String, label: String },
     /// Remove a drive from the catalog (the drive itself is untouched)
-    Forget { drive: String },
+    Forget {
+        drive: String,
+        /// Don't ask for confirmation
+        #[arg(long)]
+        yes: bool,
+    },
     /// List favorites, or add / rm <drive>:<path>
     Fav {
         action: Option<String>,
@@ -166,6 +172,9 @@ enum Cmd {
         /// Show what would happen, change nothing
         #[arg(long)]
         dry_run: bool,
+        /// Apply even if it moves folders a Lightroom catalog manages
+        #[arg(long)]
+        force: bool,
     },
     /// Undo the steps of a plan that were done
     Undo { id: String },
@@ -262,6 +271,29 @@ enum Cmd {
         image: String,
         #[arg(long)]
         json: bool,
+    },
+    /// Rate or label a photo: 0–5 stars, x to reject (also writes its XMP sidecar)
+    Rate {
+        /// <drive>:<photo>
+        target: String,
+        rating: Option<String>,
+        /// Colour label: red, yellow, green, blue, purple, or none
+        #[arg(long)]
+        label: Option<String>,
+    },
+    /// Ratings: `cull sync` writes waiting sidecars, `cull sessions`, `cull undo [session]`
+    Cull { args: Vec<String> },
+    /// Lightroom catalogs on the drives and the folders they manage
+    #[command(alias = "lr")]
+    Lightroom,
+    /// `folder-store write <drive>:<folder> [-r]`: keep ratings and words with the folder
+    #[command(name = "folder-store")]
+    FolderStore {
+        action: String,
+        target: String,
+        /// Also sub-folders
+        #[arg(short = 'r')]
+        recursive: bool,
     },
     /// Version and catalog location
     Version,
@@ -369,15 +401,47 @@ fn run() -> Result<()> {
             let opts = ScanOpts { hash: hash_mode(&hash)?, no_exif, skip_hidden, thumbs: t };
             cmd_scan(&open_store()?, drive.as_deref(), sub.as_deref().unwrap_or(""), opts)
         }
-        Cmd::Ls { target, long, json } => cmd_ls(&open_store()?, &target, long, json),
-        Cmd::Search { query, limit, json } => cmd_search(&open_store()?, &query.join(" "), limit, json),
+        Cmd::Ls { target, recursive, long, json } => cmd_ls(&open_store()?, &target, recursive, long, json),
+        Cmd::Search { args } => {
+            // Flags are picked out by hand: "-word" in a query means "leave out word".
+            let (mut limit, mut json, mut words) = (200usize, false, Vec::new());
+            let mut it = args.into_iter();
+            while let Some(a) = it.next() {
+                if a == "--json" || a == "-json" {
+                    json = true;
+                } else if a == "--limit" || a == "-limit" {
+                    let v = it.next().unwrap_or_default();
+                    limit = v.parse().map_err(|_| anyhow::anyhow!("bad --limit {v:?}"))?;
+                } else if let Some(v) = a.strip_prefix("--limit=") {
+                    limit = v.parse().map_err(|_| anyhow::anyhow!("bad {a}"))?;
+                } else {
+                    words.push(a);
+                }
+            }
+            cmd_search(&open_store()?, &words.join(" "), limit, json)
+        }
         Cmd::Info { drive, location, notes, role, auto_sync } => cmd_info(&open_store()?, &drive, location, notes, role, auto_sync),
         Cmd::Label { drive, label } => cmd_label(&open_store()?, &drive, &label),
-        Cmd::Forget { drive } => {
+        Cmd::Forget { drive, yes } => {
             let st = open_store()?;
             let d = st.find_drive(&drive)?;
+            if !yes {
+                print!(
+                    "Remove {} ({} files) from the catalog? Files on the drive are not touched. [y/N] ",
+                    d.label,
+                    format::int(d.file_count)
+                );
+                use std::io::Write;
+                std::io::stdout().flush()?;
+                let mut ans = String::new();
+                std::io::stdin().read_line(&mut ans)?;
+                if !matches!(ans.trim().to_lowercase().as_str(), "y" | "yes" | "j" | "jā") {
+                    println!("Cancelled.");
+                    return Ok(());
+                }
+            }
             st.remove_drive(&d.id)?;
-            println!("Forgot {} – nothing on the drive was changed.", d.label);
+            println!("Forgot {}", d.label);
             Ok(())
         }
         Cmd::Dupes { min_size, quick, limit, drive, json } => cli::clean::dupes_cmd(&open_store()?, &min_size, quick, limit, &drive, json),
@@ -385,7 +449,7 @@ fn run() -> Result<()> {
         Cmd::Pairs { drive, all, json } => cli::clean::pairs_cmd(&open_store()?, &drive, all, json),
         Cmd::Plans { json } => cli::clean::plans_cmd(&open_store()?, json),
         Cmd::Plan { args } => cli::clean::plan_cmd(&open_store()?, &args),
-        Cmd::Apply { id, dry_run } => cli::clean::apply_cmd(&open_store()?, &id, dry_run),
+        Cmd::Apply { id, dry_run, force } => cli::clean::apply_cmd(&open_store()?, &id, dry_run, force),
         Cmd::Undo { id } => cli::clean::undo_cmd(&open_store()?, &id),
         Cmd::Versions { drive, all_types, plan, collect, limit, json } => {
             cli::tidy::versions_cmd(&open_store()?, &drive, all_types, &plan, collect, limit, json)
@@ -400,6 +464,15 @@ fn run() -> Result<()> {
         }
         Cmd::Organize { drive, min_days, json } => cli::tidy::organize_cmd(&open_store()?, &drive, min_days, json),
         Cmd::Diff { a, b, all, image, json } => cli::clean::diff_cmd(&open_store()?, &a, &b, all, &image, json),
+        Cmd::Rate { target, rating, label } => cli::photos::rate_cmd(&open_store()?, &target, rating.as_deref(), label.as_deref()),
+        Cmd::Cull { args } => cli::photos::cull_cmd(&open_store()?, &args),
+        Cmd::Lightroom => cli::photos::lightroom_cmd(&open_store()?),
+        Cmd::FolderStore { action, target, recursive } => {
+            if action != "write" {
+                bail!("usage: drive-atlas folder-store write <drive>:<folder> [-r]\n(scans read the stores; files changed since are reported)");
+            }
+            cli::photos::folder_store_cmd(&open_store()?, &target, recursive)
+        }
         Cmd::Fav { action, target, note } => cmd_fav(&open_store()?, action.as_deref(), target.as_deref(), &note),
     }
 }
@@ -459,11 +532,28 @@ fn cmd_drives(st: &Store, json: bool) -> Result<()> {
         }
     }
     let fresh: Vec<&drives::Match> = matches.iter().filter(|m| m.drive.is_none() && !drives::own_disk(&m.volume)).collect();
+    if !drives::home_catalogued(st) {
+        println!("\nThis computer: catalogue your home folder with  drive-atlas add ~   (or a folder in it:  drive-atlas add ~/Pictures)");
+    }
     if !fresh.is_empty() {
         println!("\n{}", color("CONNECTED, NOT ADDED YET", "\x1b[1m"));
         for m in fresh {
             let v = &m.volume;
-            println!("  + {:<26} {}  {} {}", fit(&v.display(), 26), v.mount_point, format::usize_fmt(v.capacity), v.fs_type);
+            let mut extra = match &m.marker {
+                Some(mk) => format!("  (has {} from another catalog: {:?})", drives::MARKER_NAME, mk.label),
+                None => String::new(),
+            };
+            if m.clone {
+                extra = "  ⚠ looks like a clone of another connected drive".into();
+            }
+            let kind = if v.system {
+                " [system]"
+            } else if v.removable {
+                " [removable]"
+            } else {
+                ""
+            };
+            println!("  + {:<26} {}  {} {}{kind}{extra}", fit(&v.display(), 26), v.mount_point, format::usize_fmt(v.capacity), v.fs_type);
         }
         println!("\n  Add one with:  drive-atlas add <mount point> --label \"My label\"");
     }
@@ -527,6 +617,12 @@ fn do_scan(st: &Store, d: &Drive, mount: &str, sub: &str, o: ScanOpts) -> Result
         format::int(res.thumbs as i64),
         res.duration.as_secs_f64()
     );
+    if !res.changed.is_empty() {
+        println!("  {} files changed since their folder store was written (another program?), e.g.:", res.changed.len());
+        for c in res.changed.iter().take(5) {
+            println!("    {}: {}", c.path, c.reason);
+        }
+    }
     if res.errors > 0 {
         eprintln!("  {} could not be read, e.g.:", res.errors);
         for e in &res.first_errors {
@@ -568,64 +664,68 @@ pub(crate) fn split_target(st: &Store, t: &str) -> Result<(Drive, String)> {
     }
 }
 
-fn date(unix: i64) -> String {
-    if unix == 0 {
-        return "–".into();
-    }
-    chrono::DateTime::from_timestamp(unix, 0)
-        .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_default()
-}
-
-fn cmd_ls(st: &Store, target: &str, long: bool, json: bool) -> Result<()> {
+fn cmd_ls(st: &Store, target: &str, recursive: bool, long: bool, json: bool) -> Result<()> {
     let (d, dir) = split_target(st, target)?;
     let es = st.entries(&d.id)?;
-    let mut kids: Vec<&Entry> = es.iter().filter(|e| e.dir() == dir).collect();
-    if kids.is_empty() && !dir.is_empty() && !es.iter().any(|e| e.path == dir) {
-        bail!("{}:{} is not in the catalog", d.label, dir);
+    let mut rows: Vec<&Entry> = es
+        .iter()
+        .filter(|e| if recursive { dir.is_empty() || e.path == dir || e.path.starts_with(&format!("{dir}/")) } else { e.dir() == dir })
+        .collect();
+    if rows.is_empty() {
+        bail!("nothing catalogued in {}:/{}", d.label, dir);
     }
-    kids.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.path.to_lowercase().cmp(&b.path.to_lowercase())));
+    rows.sort_by(|a, b| {
+        let dirs_first = if recursive { std::cmp::Ordering::Equal } else { b.is_dir.cmp(&a.is_dir) };
+        dirs_first.then(a.path.to_lowercase().cmp(&b.path.to_lowercase()))
+    });
+    let date = |u: i64| if u == 0 { String::new() } else { atlas::organize::format_date(u, "YYYY-MM-DD hh:mm") };
     if json {
-        println!("{}", serde_json::to_string_pretty(&kids)?);
+        let iso = |u: i64| {
+            chrono::DateTime::from_timestamp(u, 0)
+                .filter(|_| u != 0)
+                .map(|t| t.with_timezone(&chrono::Local).to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        };
+        let out: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|e| {
+                let mut v = serde_json::json!({ "name": e.name(), "path": e.path });
+                if e.is_dir {
+                    v["dir"] = true.into();
+                } else if !e.ext().is_empty() {
+                    v["ext"] = e.ext().into();
+                }
+                v["size"] = e.size.into();
+                if let Some(c) = iso(e.created) {
+                    v["created"] = c.into();
+                }
+                v["modified"] = iso(e.mod_time).unwrap_or_default().into();
+                if let Some(t) = iso(e.taken) {
+                    v["taken"] = t.into();
+                }
+                if !e.camera.is_empty() {
+                    v["camera"] = e.camera.clone().into();
+                }
+                v
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&out)?);
         return Ok(());
     }
-    // Folder sizes from everything below them.
-    let mut sizes: HashMap<&str, (i64, i64)> = HashMap::new();
-    for e in es.iter().filter(|e| !e.is_dir) {
-        let mut p = e.dir();
-        loop {
-            let s = sizes.entry(p).or_default();
-            s.0 += 1;
-            s.1 += e.size;
-            if p.is_empty() {
-                break;
-            }
-            p = match p.rfind('/') {
-                Some(i) => &p[..i],
-                None => "",
-            };
-        }
+    if long {
+        println!("{}", color(&format!("{:>9}  {:<16}  {:<16}  {:<16}  Name", "Size", "Created", "Modified", "Taken"), "\x1b[1m"));
     }
-    println!("{}:{}", d.label, if dir.is_empty() { "/".to_string() } else { format!("/{dir}") });
-    for e in kids {
-        let (size, extra) = if e.is_dir {
-            let (n, b) = sizes.get(e.path.as_str()).copied().unwrap_or_default();
-            (format::size(b), format!("{} files", format::int(n)))
+    for e in rows {
+        let mut name = if recursive { e.path.clone() } else { e.name().to_string() };
+        let size = if e.is_dir {
+            name = color(&format!("{name}/"), "\x1b[36m");
+            String::new()
         } else {
-            (format::size(e.size), e.camera.clone())
+            format::size(e.size)
         };
-        let name = if e.is_dir { color(&format!("{}/", e.name()), "\x1b[34;1m") } else { e.name().to_string() };
         if long {
-            println!(
-                "  {:>9}  created {:<16}  modified {:<16}  taken {:<16}  {name}  {}",
-                size,
-                date(e.created),
-                date(e.mod_time),
-                date(e.taken),
-                color(&extra, "\x1b[90m")
-            );
+            println!("{size:>9}  {:<16}  {:<16}  {:<16}  {name}", date(e.created), date(e.mod_time), date(e.taken));
         } else {
-            println!("  {:>9}  {name}  {}", size, color(&extra, "\x1b[90m"));
+            println!("{size:>9}  {:>16}  {name}", date(e.mod_time));
         }
     }
     Ok(())
@@ -633,28 +733,47 @@ fn cmd_ls(st: &Store, target: &str, long: bool, json: bool) -> Result<()> {
 
 fn cmd_search(st: &Store, q: &str, limit: usize, json: bool) -> Result<()> {
     let parsed = query::parse(q)?;
-    if parsed.is_empty() {
-        bail!("nothing to search for");
-    }
     let online: HashMap<String, bool> = connected(st).into_keys().map(|k| (k, true)).collect();
     let (hits, total) = query::run(st, &parsed, &online, limit)?;
     if json {
         let rows: Vec<serde_json::Value> = hits
             .iter()
-            .map(|h| serde_json::json!({"drive": h.drive.label, "driveId": h.drive.id, "online": h.online, "entry": h.entry}))
+            .map(|h| {
+                let e = &h.entry;
+                let mut v =
+                    serde_json::json!({"drive": h.drive.label, "driveId": h.drive.id, "online": h.online, "path": e.path, "size": e.size});
+                if e.is_dir {
+                    v["dir"] = true.into();
+                }
+                if !e.ext().is_empty() {
+                    v["ext"] = e.ext().into();
+                }
+                if e.created != 0 {
+                    v["created"] = e.created.into();
+                }
+                v["modTime"] = e.mod_time.into();
+                if e.taken != 0 {
+                    v["taken"] = e.taken.into();
+                }
+                if !e.camera.is_empty() {
+                    v["camera"] = e.camera.clone().into();
+                }
+                v
+            })
             .collect();
         println!("{}", serde_json::to_string_pretty(&rows)?);
         return Ok(());
     }
     for h in &hits {
         let dot = if h.online { color("●", "\x1b[32m") } else { color("○", "\x1b[90m") };
-        let size = if h.entry.is_dir { "folder".to_string() } else { format::size(h.entry.size) };
-        println!("{dot} {:<20} {:>9}  {}", fit(&h.drive.label, 20), size, h.entry.path);
+        let (p, size) =
+            if h.entry.is_dir { (format!("{}/", h.entry.path), String::new()) } else { (h.entry.path.clone(), format::size(h.entry.size)) };
+        println!("{dot} {}:{p}  {}", color(&h.drive.label, "\x1b[1m"), color(&size, "\x1b[90m"));
     }
     if total > hits.len() {
-        println!("… {} more (use --limit)", format::int((total - hits.len()) as i64));
+        println!("… {} more (use --limit 0 to show all)", format::int((total - hits.len()) as i64));
     }
-    println!("{} found", format::int(total as i64));
+    println!("{} results", format::int(total as i64));
     Ok(())
 }
 
@@ -664,7 +783,7 @@ fn cmd_info(
     location: Option<String>,
     notes: Option<String>,
     role: Option<String>,
-    auto_sync: Option<bool>,
+    auto_sync: Option<String>,
 ) -> Result<()> {
     let d = st.find_drive(drive)?;
     if location.is_some() || notes.is_some() || role.is_some() || auto_sync.is_some() {
@@ -678,36 +797,57 @@ fn cmd_info(
             if let Some(v) = role {
                 dd.role = v;
             }
-            if let Some(v) = auto_sync {
-                dd.no_auto_sync = !v;
+            if let Some(v) = &auto_sync {
+                dd.no_auto_sync = matches!(v.as_str(), "false" | "no" | "0");
             }
         })?;
     }
     let d = st.drive(&d.id).unwrap_or(d);
-    let rows = [
-        ("Label", d.label.clone()),
-        ("ID", d.id.clone()),
-        ("Kind", if d.is_folder() { format!("folder {} on {}", d.folder, d.host) } else { "drive".into() }),
-        ("Where it is kept", d.location.clone()),
-        ("Notes", d.notes.clone()),
-        ("Role", d.role.clone()),
-        ("Volume name", d.volume_name.clone()),
-        ("File system", d.fs_type.clone()),
-        ("UUID / serial", d.uuid.clone()),
-        ("Disk", d.hardware_id.clone()),
-        ("Size", format!("{} ({} free)", format::usize_fmt(d.capacity), format::usize_fmt(d.free_bytes))),
-        ("Catalogued", format!("{} files, {}", format::int(d.file_count), format::usize_fmt(d.total_bytes))),
-        ("Last mounted at", d.last_mount.clone()),
-        ("Last seen", format::ago(d.last_seen.0)),
-        ("Last scan", format::ago(d.last_scan.0)),
-        ("Marker file", if d.has_marker { "yes".into() } else { "no (recognised by fingerprint)".into() }),
-        ("Syncs when plugged in", if d.no_auto_sync { "no".into() } else { "yes".into() }),
-    ];
-    for (k, v) in rows {
+    let online = connected(st);
+    let kv = |k: &str, v: &str| {
         if !v.is_empty() {
-            println!("  {:<22} {v}", k);
+            println!("  {k:<10} {v}");
         }
+    };
+    println!("{}", color(&d.label, "\x1b[1m"));
+    match online.get(&d.id) {
+        Some(v) => kv("Status", &format!("● connected at {}", v.mount_point)),
+        None => kv("Status", &format!("○ offline, last seen {} at {}", format::ago(d.last_seen.0), d.last_mount)),
     }
+    kv("Location", &d.location);
+    kv("Role", &d.role);
+    kv("Notes", &d.notes);
+    kv("Files", &format!("{} ({})", format::int(d.file_count), format::usize_fmt(d.total_bytes)));
+    kv("Capacity", &format::usize_fmt(d.capacity));
+    kv("FS", &d.fs_type);
+    kv("Scanned", &format::ago(d.last_scan.0));
+    if !d.folder.is_empty() {
+        kv("Folder", &format!("{} (on {})", d.folder, d.host));
+    } else {
+        kv("Folder", &d.scan_root);
+    }
+    kv("UUID", &d.uuid);
+    kv("Hardware", &d.hardware_id);
+    let ident = if !d.folder.is_empty() {
+        "folder path on this computer (nothing written there)".to_string()
+    } else if d.has_marker {
+        format!("{} marker", drives::MARKER_NAME)
+    } else {
+        "fingerprint".to_string()
+    };
+    kv("Identity", &ident);
+    kv("Previews", &d.thumb_mode);
+    kv(
+        "Auto-sync",
+        if !d.folder.is_empty() {
+            "off for folders on this computer – rescan with `drive-atlas scan`"
+        } else if d.no_auto_sync {
+            "off"
+        } else {
+            "on (when plugged in, in the app or `drive-atlas watch --sync`)"
+        },
+    );
+    kv("ID", &d.id);
     Ok(())
 }
 
@@ -735,7 +875,7 @@ fn cmd_fav(st: &Store, action: Option<&str>, target: Option<&str>, note: &str) -
         (None, _) | (Some("ls"), _) => {
             let favs = st.favorites();
             if favs.is_empty() {
-                println!("No favorites yet: drive-atlas fav add <drive>:<path>");
+                println!("No favorites yet. Add one with: drive-atlas fav add <drive>:<path>");
             }
             for f in favs {
                 let label = st.drive(&f.drive_id).map(|d| d.label).unwrap_or(f.drive_id.clone());

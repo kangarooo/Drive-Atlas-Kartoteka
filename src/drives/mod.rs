@@ -414,6 +414,20 @@ pub fn own_disk(v: &Volume) -> bool {
     home_dir().is_ok_and(|h| path_has_prefix(&h.to_string_lossy(), &v.mount_point))
 }
 
+/// The home folder of this computer is catalogued (as a folder "drive").
+pub fn home_catalogued(store: &Store) -> bool {
+    let Ok(home) = home_dir() else { return true }; // nothing to offer
+    let host = hostname();
+    let same = |a: &Path, b: &Path| {
+        if cfg!(any(windows, target_os = "macos")) {
+            a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
+        } else {
+            a == b
+        }
+    };
+    store.drives().iter().any(|d| !d.folder.is_empty() && on_this_computer(d, &host) && same(Path::new(&d.folder), &home))
+}
+
 fn on_this_computer(d: &Drive, host: &str) -> bool {
     d.host.is_empty() || host.is_empty() || d.host.eq_ignore_ascii_case(host)
 }

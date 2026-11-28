@@ -216,8 +216,15 @@ pub fn plan_cmd(st: &Store, args: &[String]) -> Result<()> {
     }
 }
 
-pub fn apply_cmd(st: &Store, id: &str, dry: bool) -> Result<()> {
+pub fn apply_cmd(st: &Store, id: &str, dry: bool, force: bool) -> Result<()> {
     let mut p = ops::load(st, id)?;
+    let cs = atlas::lrcat::conflicts(st, &p);
+    if !cs.is_empty() {
+        println!("{}", col(&format!("Lightroom: {}", atlas::lrcat::describe(&cs)), "33"));
+        if !force && !dry {
+            bail!("not applied; add --force to apply anyway");
+        }
+    }
     let roots = ops::connected_roots(st)?;
     let res = ops::apply(st, &mut p, &roots, dry)?;
     for l in &res.lines {

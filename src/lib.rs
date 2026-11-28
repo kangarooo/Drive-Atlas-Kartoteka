@@ -5,12 +5,15 @@
 //! `.drive-atlas-id` marker), so both can be used on the same drives.
 
 pub mod catalog;
+pub mod cull;
 pub mod diff;
 pub mod drives;
 pub mod dupes;
+pub mod folderstore;
 pub mod format;
 pub mod gotime;
 pub mod hash;
+pub mod lrcat;
 pub mod media;
 pub mod ops;
 pub mod organize;
@@ -19,3 +22,4 @@ pub mod scan;
 pub mod similar;
 pub mod tidy;
 pub mod versions;
+pub mod xmp;

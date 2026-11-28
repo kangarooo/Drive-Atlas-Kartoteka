@@ -114,6 +114,8 @@ pub struct ScanResult {
     pub first_errors: Vec<String>,
     pub duration: Duration,
     pub root: PathBuf,
+    /// Files changed by another program since their folder store was written.
+    pub changed: Vec<crate::folderstore::Conflict>,
 }
 
 fn unix(t: std::io::Result<SystemTime>) -> i64 {
@@ -260,6 +262,11 @@ pub fn scan_drive(store: &Store, d: &Drive, mount: &Path, sub: &str, mut opt: Op
             }
         }
     }
+
+    // Ratings, labels and words from XMP sidecars (Lightroom & co) and from
+    // folder stores that travelled with their folders.
+    crate::cull::read_sidecars(&root, &mut entries);
+    res.changed = crate::folderstore::import(&root, &mut entries);
 
     if mode != ThumbMode::None {
         if regen {
