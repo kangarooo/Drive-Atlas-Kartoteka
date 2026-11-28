@@ -16,6 +16,16 @@ path = "src/lib.rs"
 name = "drive-atlas"
 path = "src/main.rs"
 
+# The window app: build with `cargo build --release --features window`
+# (Linux needs libwebkit2gtk-4.1-dev and libgtk-3-dev).
+[[bin]]
+name = "drive-atlas-window"
+path = "src/bin/window.rs"
+required-features = ["window"]
+
+[features]
+window = ["dep:wry", "dep:tao"]
+
 [dependencies]
 aes-gcm = "0.10"
 anyhow = "1"
@@ -40,7 +50,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.10"
 sha2 = "0.10"
+tao = { version = "0.38", optional = true }
 tar = "0.4"
+wry = { version = "0.58", optional = true }
 zip = { version = "4", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
