@@ -440,6 +440,12 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Watch for drives being plugged in (checks their health; --sync rescans them)
+    Watch {
+        /// Rescan catalogued drives automatically when they are plugged in
+        #[arg(long, short = 's')]
+        sync: bool,
+    },
     /// Command plugins and hooks
     #[command(alias = "hooks")]
     Plugins,
@@ -713,6 +719,7 @@ fn run() -> Result<()> {
             cli::publish::publish_cmd(&target, &args, cli::publish::WpArgs { site, user, app_password, status, title, category })
         }
         Cmd::Health { args } => cli::health::health_cmd(&open_store()?, &args),
+        Cmd::Watch { sync } => cmd_watch(&open_store()?, sync),
         Cmd::Offload { args } => cli::protect::offload_cmd(&open_store()?, &args),
         Cmd::Backups { args } => cli::protect::backups_cmd(&open_store()?, &args),
         Cmd::Reinstall { args } => cli::protect::reinstall_cmd(&open_store()?, &args),
@@ -746,6 +753,56 @@ fn run() -> Result<()> {
             }
         }
         Cmd::Fav { action, target, note } => cmd_fav(&open_store()?, action.as_deref(), target.as_deref(), &note),
+    }
+}
+
+fn cmd_watch(st: &Store, sync: bool) -> Result<()> {
+    let mut w = drives::Watcher::default();
+    w.poll()?;
+    println!("Watching for drives… (Ctrl+C to stop)");
+    let mut connected_at: HashMap<String, atlas::gotime::GoTime> = HashMap::new();
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let (evs, _) = w.poll()?;
+        if evs.is_empty() {
+            continue;
+        }
+        let _ = st.reload();
+        let (online, matches) = drives::connected(st).unwrap_or_default();
+        drives::touch_connected(st, &matches);
+        for e in evs {
+            let mp = &e.volume.mount_point;
+            let here: Vec<(Drive, &Volume)> =
+                online.iter().filter(|(_, v)| &v.mount_point == mp).filter_map(|(id, v)| st.drive(id).map(|d| (d, v))).collect();
+            let name = here.first().map(|(d, _)| d.label.clone()).unwrap_or_else(|| e.volume.display());
+            let ts = chrono::Local::now().format("%H:%M:%S");
+            if e.connected {
+                let extra = if here.is_empty() { format!("  (new – add with: drive-atlas add {mp})") } else { String::new() };
+                println!("{ts}  🔌 connected     {name} at {mp}{extra}");
+                for (d, v) in &here {
+                    connected_at.insert(d.id.clone(), atlas::gotime::GoTime::now());
+                    if let Some(r) = atlas::diskcheck::on_connect(st, d, v) {
+                        println!("           {} health: {}", cli::health::level_icon(&r.level), r.summary);
+                    }
+                }
+                if sync {
+                    for (d, v) in &here {
+                        if !d.no_auto_sync && d.role != "system" && d.folder.is_empty() {
+                            let _ = do_scan(st, d, &v.mount_point, &d.scan_root, ScanOpts::default());
+                        }
+                    }
+                }
+            } else {
+                let mut name = name;
+                for d in st.drives() {
+                    if &d.last_mount == mp {
+                        name = d.label.clone();
+                        atlas::diskcheck::on_disconnect(st, &d.id, connected_at.remove(&d.id));
+                    }
+                }
+                println!("{ts}  ⏏  disconnected  {name} (still searchable offline)");
+            }
+        }
     }
 }
 

@@ -550,3 +550,31 @@ mod tests {
         assert!(dir.path().join(MARKER_NAME).exists());
     }
 }
+
+/// A change in the set of connected volumes.
+#[derive(Clone, Debug)]
+pub struct Event {
+    pub connected: bool,
+    pub volume: Volume,
+}
+
+/// Notices drives being plugged in and out by comparing lists.
+#[derive(Default)]
+pub struct Watcher {
+    prev: Option<HashMap<String, Volume>>,
+}
+
+impl Watcher {
+    /// The events since the previous call (the first call only records the state).
+    pub fn poll(&mut self) -> Result<(Vec<Event>, Vec<Volume>)> {
+        let vols = list()?;
+        let cur: HashMap<String, Volume> = vols.iter().map(|v| (format!("{}|{}", v.mount_point, v.uuid), v.clone())).collect();
+        let mut evs = Vec::new();
+        if let Some(prev) = &self.prev {
+            evs.extend(cur.iter().filter(|(k, _)| !prev.contains_key(*k)).map(|(_, v)| Event { connected: true, volume: v.clone() }));
+            evs.extend(prev.iter().filter(|(k, _)| !cur.contains_key(*k)).map(|(_, v)| Event { connected: false, volume: v.clone() }));
+        }
+        self.prev = Some(cur);
+        Ok((evs, vols))
+    }
+}
