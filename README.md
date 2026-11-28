@@ -11,8 +11,9 @@ Linux**. One program, `drive-atlas`, works in two ways and both share one
 catalog:
 
 - **Window app**: a drives overview, folders as picture cards, a preview
-  panel, search with quick filters, favorites and duplicates. It opens in
-  your browser but runs only on your computer.
+  panel, search with quick filters, favorites and duplicates. Since 1.8 it is a
+  real app window with its own icon in the taskbar or Dock – no browser and no
+  network port.
 - **Terminal version** (in the spirit of [superfile](https://superfile.dev/)),
   with the same catalog plus commands for scripts.
 
@@ -38,7 +39,7 @@ where a file or setting comes from. See [Names](#names-drive-atlas-uses).
 [Keys](#keys) · [All ideas and their status](#all-ideas-and-their-status) ·
 [Roadmap](#roadmap) · [Safety](#safety) · [Development](#development)
 
-## What it does (v1.7.0)
+## What it does (v1.8.0)
 
 - **Recognises every drive.** A tiny hidden `.drive-atlas-id` file at the drive root
   gives it a stable identity across drive letters, mount points and computers.
@@ -108,11 +109,19 @@ Download from [Releases](https://github.com/kangarooo/Drive-Atlas-Kartoteka/rele
   `sudo apt install ./drive-atlas_*.deb`.
 - **One program, two ways:** in a terminal, `drive-atlas` opens the terminal
   version; started from the desktop (menu, double-click), it opens the window
-  app. `drive-atlas gui` opens the window app from a terminal; it prints its
-  address, and if no browser opens by itself, copy that address into your
-  browser.
+  app (`drive-atlas-window`). `drive-atlas gui` opens it from a terminal;
+  `drive-atlas gui --browser` opens the older browser version instead.
 
-The window app closes by itself about a minute after you close its browser tab.
+**The window app (1.8)** uses the system's own web view – WebView2 on Windows 10/11,
+WKWebView on macOS, WebKitGTK 6.0 on Linux (Ubuntu/Kubuntu 24.04 and newer, Fedora 39+,
+Debian 13) – so it is about 13 MB and needs nothing extra. On older Linux systems, or
+when `drive-atlas-window` isn't installed, Drive Atlas opens in your web browser as
+before. On Ubuntu 24.04+ the `.deb` adds a small AppArmor profile
+(`/etc/apparmor.d/drive-atlas-window`) so that WebKit's own sandbox can run; installed
+from the tarball, the window runs without that extra sandbox – it only ever shows Drive
+Atlas's own pages, and web links open in your normal browser.
+
+The browser version closes by itself about a minute after you close its browser tab.
 Starting it again while it's running opens the same window. `drive-atlas gui` starts
 it from a terminal.
 
@@ -526,7 +535,7 @@ and explained: restore them with Clonezilla/Rescuezilla.
 | Command | What it does |
 |---|---|
 | `drive-atlas` | Interactive terminal UI (drives · files · preview) |
-| `drive-atlas gui` | The window app in your browser (`--no-browser`, `--addr`) |
+| `drive-atlas gui` | The window app (`--browser` for the browser version; `--no-browser`, `--addr` for the browser version without opening it) |
 | `drive-atlas drives [--json]` | List catalogued drives (online/offline) and new connected ones |
 | `drive-atlas add <path>` | Register the drive containing `<path>` and scan it. Use `--label`, `--location`, `--role`, `--no-marker`, `--thumbs none\|cover\|all\|large`, `--hash none\|quick\|full`, `--whole`, `--no-scan` |
 | `drive-atlas scan [drive…]` | Rescan connected drives (all of them if none is given); `--thumbs` changes the preview setting |
@@ -727,9 +736,13 @@ about 1–1.5 GB per 100 000 photos; large previews about 10 GB.
 - Duplicate search only reports.
 - The future clean-up features will always show a dry run first and keep an
   undo journal; that journal is already part of the catalog format.
-- The window app listens only on 127.0.0.1, on a random port, and needs a
+- The window app opens no network port at all: its window hands requests
+  straight to Drive Atlas. The browser version (`drive-atlas gui --browser`, or
+  on old Linux) listens only on 127.0.0.1, on a random port, and needs a
   per-session token, so other websites and other users of the computer can't
   use it.
+- On Windows, helper programs (PowerShell, chkntfs, smartctl…) run without
+  flashing console windows.
 
 ## Development
 
