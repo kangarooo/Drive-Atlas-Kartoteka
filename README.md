@@ -1,4 +1,4 @@
-# Drive Atlas
+# AstraVita.pro Drive Atlas
 
 **A card index for all your drives.** Plug a drive in once, and Drive Atlas
 remembers every file and folder on it, with photo previews. When the drive is
