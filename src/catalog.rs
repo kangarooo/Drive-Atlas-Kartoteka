@@ -396,6 +396,37 @@ pub fn sha256_hex(b: &[u8]) -> String {
     hex::encode(sha2::Sha256::digest(b))
 }
 
+/// One logged file operation (journal.jsonl).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct JournalRecord {
+    pub time: GoTime,
+    pub op: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub drive: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub to: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub batch: String,
+}
+
+impl Store {
+    /// Appends records to the undo journal.
+    pub fn append_journal(&self, recs: &[JournalRecord]) -> Result<()> {
+        let mut f = fs::OpenOptions::new().create(true).append(true).open(self.home.join("journal.jsonl"))?;
+        for r in recs {
+            let mut r = r.clone();
+            if r.time.is_zero() {
+                r.time = GoTime::now();
+            }
+            serde_json::to_writer(&mut f, &r)?;
+            f.write_all(b"\n")?;
+        }
+        Ok(())
+    }
+}
+
 /// A preview file exists and isn't empty.
 pub fn has_thumb(p: &Path) -> bool {
     fs::metadata(p).is_ok_and(|m| m.len() > 0)

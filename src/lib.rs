@@ -6,9 +6,12 @@
 
 pub mod catalog;
 pub mod drives;
+pub mod dupes;
 pub mod format;
 pub mod gotime;
 pub mod hash;
 pub mod media;
+pub mod ops;
 pub mod query;
 pub mod scan;
+pub mod similar;

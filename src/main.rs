@@ -7,6 +7,8 @@ use std::path::Path;
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
 
+mod cli;
+
 use atlas::catalog::{default_home, Drive, Entry, Store};
 use atlas::drives::{self, Volume};
 use atlas::format;
@@ -113,6 +115,60 @@ enum Cmd {
         #[arg(long, default_value = "")]
         note: String,
     },
+    /// Files that exist more than once, across all drives (changes nothing)
+    Dupes {
+        /// Ignore files smaller than this
+        #[arg(long, default_value = "1kb")]
+        min_size: String,
+        /// Compare by quick hash only (faster)
+        #[arg(long)]
+        quick: bool,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        /// Only groups that involve this drive
+        #[arg(long, default_value = "")]
+        drive: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Photos that look the same: resized, re-exported, lightly edited
+    Similar {
+        /// How different photos may be (0–3 nearly identical, 6 default, 10 loose)
+        #[arg(long, default_value_t = 6)]
+        threshold: u32,
+        #[arg(long, default_value = "")]
+        drive: String,
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// RAW+JPEG pairs and files that lost their partner
+    Pairs {
+        #[arg(long, default_value = "")]
+        drive: String,
+        /// Also folders where every RAW has its JPEG
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List saved plans
+    Plans {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show a plan's steps, or `plan rm <id>`
+    Plan { args: Vec<String> },
+    /// Carry out a plan (steps on unplugged drives wait)
+    Apply {
+        id: String,
+        /// Show what would happen, change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Undo the steps of a plan that were done
+    Undo { id: String },
     /// Version and catalog location
     Version,
 }
@@ -124,7 +180,7 @@ fn main() {
     }
 }
 
-fn color(s: &str, code: &str) -> String {
+pub(crate) fn color(s: &str, code: &str) -> String {
     if std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none() {
         format!("{code}{s}\x1b[0m")
     } else {
@@ -201,11 +257,18 @@ fn run() -> Result<()> {
             println!("Forgot {} – nothing on the drive was changed.", d.label);
             Ok(())
         }
+        Cmd::Dupes { min_size, quick, limit, drive, json } => cli::clean::dupes_cmd(&open_store()?, &min_size, quick, limit, &drive, json),
+        Cmd::Similar { threshold, drive, limit, json } => cli::clean::similar_cmd(&open_store()?, threshold, &drive, limit, json),
+        Cmd::Pairs { drive, all, json } => cli::clean::pairs_cmd(&open_store()?, &drive, all, json),
+        Cmd::Plans { json } => cli::clean::plans_cmd(&open_store()?, json),
+        Cmd::Plan { args } => cli::clean::plan_cmd(&open_store()?, &args),
+        Cmd::Apply { id, dry_run } => cli::clean::apply_cmd(&open_store()?, &id, dry_run),
+        Cmd::Undo { id } => cli::clean::undo_cmd(&open_store()?, &id),
         Cmd::Fav { action, target, note } => cmd_fav(&open_store()?, action.as_deref(), target.as_deref(), &note),
     }
 }
 
-fn connected(st: &Store) -> HashMap<String, Volume> {
+pub(crate) fn connected(st: &Store) -> HashMap<String, Volume> {
     match drives::connected(st) {
         Ok((online, matches)) => {
             drives::touch_connected(st, &matches);

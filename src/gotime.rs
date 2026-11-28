@@ -15,6 +15,10 @@ impl GoTime {
         let now = Local::now();
         GoTime(Some(now.with_timezone(now.offset())))
     }
+    /// "2006-01-02 15:04" in local time (empty for the zero time).
+    pub fn local_short(&self) -> String {
+        self.0.map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
+    }
     pub fn is_zero(&self) -> bool {
         self.0.is_none()
     }
