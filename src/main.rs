@@ -412,6 +412,34 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Copy a camera card to two drives, checked: `offload <card> --to <drive>:<folder> --to <drive>:<folder>`
+    #[command(alias = "import")]
+    Offload {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Folders of photos and videos that exist on one drive only
+    #[command(alias = "backup-status")]
+    Backups {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Before reinstalling a computer: `reinstall check|backup|apps|restore`
+    Reinstall {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Look inside a backup: `backup ls <backup> [folder]`, `backup show <backup>`
+    #[command(alias = "backups-ls")]
+    Backup {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Disk images: `image mount|unmount|unpack|homes|import`
+    Image {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Command plugins and hooks
     #[command(alias = "hooks")]
     Plugins,
@@ -685,6 +713,11 @@ fn run() -> Result<()> {
             cli::publish::publish_cmd(&target, &args, cli::publish::WpArgs { site, user, app_password, status, title, category })
         }
         Cmd::Health { args } => cli::health::health_cmd(&open_store()?, &args),
+        Cmd::Offload { args } => cli::protect::offload_cmd(&open_store()?, &args),
+        Cmd::Backups { args } => cli::protect::backups_cmd(&open_store()?, &args),
+        Cmd::Reinstall { args } => cli::protect::reinstall_cmd(&open_store()?, &args),
+        Cmd::Backup { args } => cli::protect::backup_cmd(&args),
+        Cmd::Image { args } => cli::protect::image_cmd(&args),
         Cmd::Plugins => {
             let st = open_store()?;
             let ps = atlas::plugins::list(&st.home);

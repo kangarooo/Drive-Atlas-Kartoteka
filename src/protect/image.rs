@@ -61,7 +61,9 @@ pub fn unpack(image: &Path, dir: &Path) -> Result<PathBuf> {
         }
         return Ok(out);
     }
-    let input = std::io::BufReader::new(std::fs::File::open(image)?);
+    let input = std::io::BufReader::new(
+        std::fs::File::open(image).map_err(|e| anyhow!("open {}: {}", image.display(), crate::format::io_error(&e)))?,
+    );
     let mut r: Box<dyn std::io::Read> =
         if ext == "gz" { Box::new(flate2::read::MultiGzDecoder::new(input)) } else { Box::new(bzip2::read::MultiBzDecoder::new(input)) };
     let part = PathBuf::from(format!("{}.part", out.display()));

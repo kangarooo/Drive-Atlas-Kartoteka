@@ -65,6 +65,17 @@ fn plural(n: i64, w: &str) -> String {
     }
 }
 
+/// An I/O error worded like Go's ("no such file or directory"), without "(os error 2)".
+pub fn io_error(e: &std::io::Error) -> String {
+    let s = e.to_string();
+    let s = s.split(" (os error").next().unwrap_or(&s);
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_lowercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -684,12 +684,10 @@ fn restore_tar(r: Box<dyn Read>, home: &Path, mut opt: RestoreOptions) -> Result
             res.restored += 1;
         }
     }
-    for (name, body) in extras {
+    // The checklist and program list next to the restored files, to read.
+    for (name, body) in extras.into_iter().filter(|(n, _)| !n.contains('/')) {
         let p = home.join(format!("Drive Atlas restore – {name}"));
         if !p.exists() {
-            if let Some(d) = p.parent() {
-                let _ = std::fs::create_dir_all(d);
-            }
             let _ = std::fs::write(p, body);
         }
     }
