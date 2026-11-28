@@ -407,6 +407,11 @@ enum Cmd {
         #[arg(long, default_value = "")]
         category: String,
     },
+    /// Drive health: `health`, `health check|speed|history <drive> [--size 256] [--json]`
+    Health {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Command plugins and hooks
     #[command(alias = "hooks")]
     Plugins,
@@ -469,7 +474,7 @@ pub(crate) fn color(s: &str, code: &str) -> String {
     }
 }
 
-fn fit(s: &str, n: usize) -> String {
+pub(crate) fn fit(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
         s.to_string()
     } else {
@@ -679,6 +684,7 @@ fn run() -> Result<()> {
         Cmd::Publish { target, args, site, user, app_password, status, title, category } => {
             cli::publish::publish_cmd(&target, &args, cli::publish::WpArgs { site, user, app_password, status, title, category })
         }
+        Cmd::Health { args } => cli::health::health_cmd(&open_store()?, &args),
         Cmd::Plugins => {
             let st = open_store()?;
             let ps = atlas::plugins::list(&st.home);
