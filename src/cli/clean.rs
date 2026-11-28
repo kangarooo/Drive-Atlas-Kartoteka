@@ -237,6 +237,13 @@ pub fn apply_cmd(st: &Store, id: &str, dry: bool, force: bool) -> Result<()> {
         );
         return Ok(());
     }
+    if res.done > 0 {
+        crate::fire_hooks(
+            st,
+            "plan-applied",
+            serde_json::json!({"plan": p.id, "kind": p.kind, "title": p.title, "done": res.done, "waiting": res.waiting, "failed": res.failed}),
+        );
+    }
     println!("\n{} done, {} waiting for a drive, {} failed. Undo with: drive-atlas undo {}", res.done, res.waiting, res.failed, p.id);
     if res.waiting > 0 {
         println!("Connect the missing drives and run drive-atlas apply {} again to finish.", p.id);

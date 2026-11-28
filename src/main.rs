@@ -295,8 +295,57 @@ enum Cmd {
         #[arg(short = 'r')]
         recursive: bool,
     },
+    /// Open a file or folder of a connected drive in its usual program
+    Open {
+        /// <drive>:<path>
+        target: String,
+    },
+    /// A printable page of QR labels for drives (all drives, or the ones named)
+    #[command(name = "qr-label", alias = "labels")]
+    QrLabel {
+        drives: Vec<String>,
+        /// Where to save the page (default: drive-labels.html here)
+        #[arg(long, default_value = "drive-labels.html")]
+        out: String,
+        /// Open the page to print it
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        open: bool,
+    },
+    /// Words for photos: colours and light, and with --ai what is in them (local Ollama model)
+    #[command(alias = "describe")]
+    Understand {
+        /// Also describe photos with a local vision model (Ollama)
+        #[arg(long)]
+        ai: bool,
+        /// Ollama model (default: the first vision model installed, e.g. moondream)
+        #[arg(long, default_value = "")]
+        model: String,
+        #[arg(long, default_value = "")]
+        drive: String,
+        /// Stop after this many photos (0 = all)
+        #[arg(long, default_value_t = 0)]
+        limit: usize,
+        /// Describe photos again
+        #[arg(long)]
+        redo: bool,
+    },
+    /// The photo words in the catalog, most used first
+    #[command(alias = "tags")]
+    Words,
+    /// Pages for the computer's own search, so it finds files on unplugged drives
+    #[command(name = "index-desktop")]
+    IndexDesktop {
+        /// Where to put the pages (default: Documents/Drive Atlas index)
+        #[arg(long, default_value = "")]
+        dir: String,
+    },
+    /// Command plugins and hooks
+    #[command(alias = "hooks")]
+    Plugins,
     /// Version and catalog location
     Version,
+    #[command(external_subcommand)]
+    External(Vec<String>),
 }
 
 #[derive(clap::Args)]
@@ -320,6 +369,15 @@ struct OrgArgs {
 impl OrgArgs {
     fn into_cli(self) -> cli::tidy::OrganizeArgs {
         cli::tidy::OrganizeArgs { recursive: self.recursive, only: self.only, set: self.set, plan: self.plan, limit: self.limit }
+    }
+}
+
+/// Runs the hooks for an event and reports failures.
+pub(crate) fn fire_hooks(st: &Store, event: &str, payload: serde_json::Value) {
+    for r in atlas::plugins::fire(&st.home, env!("CARGO_PKG_VERSION"), event, payload) {
+        if !r.ok {
+            println!("  hook {event}/{} failed: {}", r.hook, r.output);
+        }
     }
 }
 
@@ -473,6 +531,78 @@ fn run() -> Result<()> {
             }
             cli::photos::folder_store_cmd(&open_store()?, &target, recursive)
         }
+        Cmd::Open { target } => {
+            let st = open_store()?;
+            let (d, rel) = split_target(&st, &target)?;
+            let online = connected(&st);
+            let Some(vol) = online.get(&d.id) else {
+                let mut msg = format!("{} is offline – connect it first", d.label);
+                if !d.location.is_empty() {
+                    msg += &format!(" (location: {})", d.location);
+                }
+                bail!(msg);
+            };
+            let mut p = Path::new(&vol.mount_point).to_path_buf();
+            for part in [d.scan_root.as_str(), rel.as_str()] {
+                if !part.is_empty() {
+                    p = p.join(part);
+                }
+            }
+            std::fs::metadata(&p)?;
+            atlas::opener::open(&p)
+        }
+        Cmd::QrLabel { drives, out, open } => {
+            let st = open_store()?;
+            let ds = if drives.is_empty() {
+                st.drives().into_iter().filter(|d| d.folder.is_empty()).collect()
+            // labels are for drives, not folders
+            } else {
+                drives.iter().map(|r| st.find_drive(r)).collect::<Result<Vec<_>>>()?
+            };
+            if ds.is_empty() {
+                bail!("no drives to label");
+            }
+            let page = atlas::qr::labels_html(&ds)?;
+            let p = std::path::absolute(&out)?;
+            std::fs::write(&p, page)?;
+            println!("✔ {} labels in {} – print it and cut them out", ds.len(), p.display());
+            if open {
+                let _ = atlas::opener::open(&p);
+            }
+            Ok(())
+        }
+        Cmd::Understand { ai, model, drive, limit, redo } => {
+            cli::understand::understand_cmd(&open_store()?, ai, &model, &drive, limit, redo)
+        }
+        Cmd::Words => cli::understand::words_cmd(&open_store()?),
+        Cmd::IndexDesktop { dir } => cli::understand::index_desktop_cmd(&open_store()?, &dir),
+        Cmd::Plugins => {
+            let st = open_store()?;
+            let ps = atlas::plugins::list(&st.home);
+            println!("{} (programs named drive-atlas-plugin-<name>; run as drive-atlas <name>)", color("Command plugins", "\x1b[1m"));
+            if ps.is_empty() {
+                println!("  none – put programs in {} or on your PATH", st.home.join("plugins").display());
+            }
+            for p in &ps {
+                println!("  drive-atlas {:<16} {}", p.name, p.path.display());
+            }
+            println!("{} (programs run after an event, with the details as JSON on stdin)", color("\nHooks", "\x1b[1m"));
+            for ev in atlas::plugins::EVENTS {
+                println!("  {ev:<16} {}", st.home.join("hooks").join(ev).display());
+                for h in atlas::plugins::hooks(&st.home, ev) {
+                    println!("    • {}", h.file_name().unwrap_or_default().to_string_lossy());
+                }
+            }
+            println!("\nThe catalog itself is plain JSON (drives.json, files/<drive>.jsonl.gz) for plugins to read. Log: hooks.log");
+            Ok(())
+        }
+        Cmd::External(args) => {
+            let st = open_store()?;
+            match atlas::plugins::find(&st.home, &args[0]) {
+                Some(p) => std::process::exit(atlas::plugins::run(&p, &st.home, env!("CARGO_PKG_VERSION"), &args[1..])?),
+                None => bail!("unknown command {:?} (see drive-atlas --help)", args[0]),
+            }
+        }
         Cmd::Fav { action, target, note } => cmd_fav(&open_store()?, action.as_deref(), target.as_deref(), &note),
     }
 }
@@ -616,6 +746,11 @@ fn do_scan(st: &Store, d: &Drive, mount: &str, sub: &str, o: ScanOpts) -> Result
         format::usize_fmt(res.bytes),
         format::int(res.thumbs as i64),
         res.duration.as_secs_f64()
+    );
+    fire_hooks(
+        st,
+        "scan-done",
+        serde_json::json!({"drive": d.id, "label": d.label, "files": res.files, "folders": res.dirs, "bytes": res.bytes}),
     );
     if !res.changed.is_empty() {
         println!("  {} files changed since their folder store was written (another program?), e.g.:", res.changed.len());

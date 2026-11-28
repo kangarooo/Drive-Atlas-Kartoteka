@@ -334,7 +334,11 @@ fn in_range(unix: i64, after: i64, before: i64) -> bool {
 
 /// Whether a picture's tags hold the word; "sun" also finds "sunset".
 fn has_tag(tags: &str, word: &str) -> bool {
-    !tags.is_empty() && tags.split_whitespace().any(|t| t == word || word.len() >= 3 && t.starts_with(word))
+    // In English, or the English for a Latvian word.
+    !tags.is_empty()
+        && crate::understand::expand(word)
+            .iter()
+            .any(|w| tags.split_whitespace().any(|t| t == w || w.len() >= 3 && t.starts_with(w.as_str())))
 }
 
 /// A search result.
