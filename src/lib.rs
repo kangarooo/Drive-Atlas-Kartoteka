@@ -1,0 +1,14 @@
+//! Drive Atlas – a card index for all your drives.
+//!
+//! This is the Rust version. It reads and writes the same catalog as the Go
+//! version (drives.json, files/<id>.jsonl.gz, favorites.json, the
+//! `.drive-atlas-id` marker), so both can be used on the same drives.
+
+pub mod catalog;
+pub mod drives;
+pub mod format;
+pub mod gotime;
+pub mod hash;
+pub mod media;
+pub mod query;
+pub mod scan;

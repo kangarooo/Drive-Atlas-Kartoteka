@@ -1,0 +1,76 @@
+//! Human-readable sizes and times, as the Go version shows them.
+
+use chrono::{DateTime, Local};
+
+/// 1536 → "1.5 KB" (powers of 1024, like the Go version).
+pub fn size(n: i64) -> String {
+    usize_fmt(n.max(0) as u64)
+}
+
+pub fn usize_fmt(n: u64) -> String {
+    const UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
+    if n < 1024 {
+        return format!("{n} B");
+    }
+    let mut v = n as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if v >= 100.0 {
+        format!("{v:.0} {}", UNITS[i])
+    } else {
+        format!("{v:.1} {}", UNITS[i])
+    }
+}
+
+/// 1234567 → "1 234 567".
+pub fn int(n: i64) -> String {
+    let s = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    if n < 0 {
+        format!("-{out}")
+    } else {
+        out
+    }
+}
+
+/// "just now", "5 minutes ago", "3 days ago", or a date.
+pub fn ago(t: Option<DateTime<chrono::FixedOffset>>) -> String {
+    let Some(t) = t else { return "never".into() };
+    let d = Local::now().signed_duration_since(t);
+    let s = d.num_seconds();
+    match s {
+        i64::MIN..=59 => "just now".into(),
+        60..=3599 => plural(s / 60, "minute"),
+        3600..=86_399 => plural(s / 3600, "hour"),
+        86_400..=2_591_999 => plural(s / 86_400, "day"),
+        2_592_000..=31_535_999 => plural(s / 2_592_000, "month"),
+        _ => t.format("%Y-%m-%d").to_string(),
+    }
+}
+
+fn plural(n: i64, w: &str) -> String {
+    if n == 1 {
+        format!("1 {w} ago")
+    } else {
+        format!("{n} {w}s ago")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sizes() {
+        assert_eq!(super::size(512), "512 B");
+        assert_eq!(super::size(1536), "1.5 KB");
+        assert_eq!(super::int(30746), "30 746");
+    }
+}

@@ -1,20 +1,22 @@
-name: CI
+name: Rust CI
 
 on:
   push:
-    branches: [main]
-    tags: ["v*", "[0-9]*"]
+    branches: [drive-atlas-rust]
+    tags: ["rust-v*"]
   pull_request:
-  release:
-    types: [published]
+    branches: [drive-atlas-rust]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, e.g. 0.2.0 (an existing tag is rebuilt; a new one is created from main)"
+        description: "Release tag, must start with rust-v, e.g. rust-v2.0.0-alpha.1"
         required: true
 
 permissions:
   contents: read
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   test:
@@ -25,219 +27,80 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          go-version-file: go.mod
-      - name: Install rclone and compressors (Linux) for the real-world tests
-        if: runner.os == 'Linux'
-        run: sudo apt-get install -y rclone zstd bzip2 >/dev/null
-      - run: go vet ./...
-      - run: go test ./...
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
       - name: Smoke test
         shell: bash
+        env:
+          DRIVE_ATLAS_HOME: ${{ runner.temp }}/catalog
         run: |
-          go build -o drive-atlas${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/drive-atlas
-          go build -o drive-atlas-browser-window${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/drive-atlas-window
-          ./drive-atlas version
-          ./drive-atlas drives
+          cargo build --release
+          ./target/release/drive-atlas version
+          ./target/release/drive-atlas drives
 
-  disk-images:
-    # Opens real disk images with each system's own tools.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Build the image test
-        run: go test -c -o imgtest${{ runner.os == 'Windows' && '.exe' || '' }} ./internal/protect
-      - name: Linux – ext4 images (whole-disk with a partition table, and a bare file system)
-        if: runner.os == 'Linux'
-        run: |
-          set -e
-          mkdir -p tree/etc tree/usr tree/home/anna/Documents tree/home/anna/.config/obs-studio
-          echo thesis > tree/home/anna/Documents/thesis.txt
-          echo '{}' > tree/home/anna/.config/obs-studio/scenes.json
-          mkfs.ext4 -q -F -d tree bare.img 16M
-          truncate -s 40M disk.img
-          echo 'start=2048, type=83' | sfdisk -q disk.img
-          mkfs.ext4 -q -F -E offset=1048576 -d tree disk.img 30M
-          for img in bare.img disk.img; do
-            echo "== $img"
-            sudo DRIVE_ATLAS_IMAGE_TEST="$PWD/$img" DRIVE_ATLAS_IMAGE_USER=anna ./imgtest -test.run TestRealImage -test.v
-          done
-      - name: macOS – raw FAT32 image of an old Windows disk
-        if: runner.os == 'macOS'
-        run: |
-          set -e
-          hdiutil create -size 40m -fs "MS-DOS FAT32" -volname OLDPC -layout MBRSPUD -o old >/dev/null
-          hdiutil attach old.dmg -mountpoint /Volumes/OLDPC >/dev/null
-          mkdir -p /Volumes/OLDPC/Windows/System32 "/Volumes/OLDPC/Users/Janis/Documents" "/Volumes/OLDPC/Users/Janis/AppData/Roaming/obs-studio"
-          echo thesis > /Volumes/OLDPC/Users/Janis/Documents/thesis.txt
-          echo '{}' > /Volumes/OLDPC/Users/Janis/AppData/Roaming/obs-studio/scenes.json
-          hdiutil detach /Volumes/OLDPC >/dev/null
-          hdiutil convert old.dmg -format UDTO -o old >/dev/null
-          mv old.cdr old.img
-          DRIVE_ATLAS_IMAGE_TEST="$PWD/old.img" DRIVE_ATLAS_IMAGE_USER=Janis ./imgtest -test.run TestRealImage -test.v
-      - name: Windows – NTFS VHDX of an old Windows disk
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $vhd = Join-Path $PWD 'old.vhdx'
-          @"
-          create vdisk file="$vhd" maximum=64 type=expandable
-          select vdisk file="$vhd"
-          attach vdisk
-          create partition primary
-          format fs=ntfs quick label=OLDPC
-          assign letter=Q
-          "@ | Set-Content dp1.txt
-          diskpart /s dp1.txt | Out-Null
-          New-Item -ItemType Directory -Force Q:\Windows\System32, Q:\Users\Janis\Documents, Q:\Users\Janis\AppData\Roaming\obs-studio | Out-Null
-          Set-Content Q:\Users\Janis\Documents\thesis.txt 'thesis'
-          Set-Content Q:\Users\Janis\AppData\Roaming\obs-studio\scenes.json '{}'
-          @"
-          select vdisk file="$vhd"
-          detach vdisk
-          "@ | Set-Content dp2.txt
-          diskpart /s dp2.txt | Out-Null
-          $env:DRIVE_ATLAS_IMAGE_TEST = $vhd
-          $env:DRIVE_ATLAS_IMAGE_USER = 'Janis'
-          & .\imgtest.exe "-test.run=TestRealImage" "-test.v"
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-
-  desktop:
-    # The window app (Wails): a real app window using the system's web view.
-    # It needs cgo on Linux and macOS, so each system builds its own.
+  build:
+    if: startsWith(github.ref, 'refs/tags/rust-v') || github.event_name == 'workflow_dispatch'
+    needs: test
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, goos: linux, arch: amd64 }
-          - { os: ubuntu-24.04-arm, goos: linux, arch: arm64 }
-          - { os: macos-latest, goos: darwin, arch: arm64 }
-          - { os: macos-latest, goos: darwin, arch: amd64 }
-          - { os: windows-latest, goos: windows, arch: amd64 }
-          - { os: windows-latest, goos: windows, arch: arm64 }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: linux-amd64, musl: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, name: linux-arm64, musl: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-amd64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-amd64, exe: .exe }
+          - { os: windows-latest, target: aarch64-pc-windows-msvc, name: windows-arm64, exe: .exe }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          fetch-depth: 0
-      - name: Use the tag's code if the tag exists
-        if: github.event_name == 'workflow_dispatch'
-        shell: bash
-        run: git checkout "refs/tags/${{ inputs.tag }}" 2>/dev/null || true
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.26.x"
-          cache: false
-      - name: Linux – GTK 4 and WebKitGTK 6.0
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev xvfb >/dev/null
+          targets: ${{ matrix.target }}
+      - name: musl tools (one static program for every Linux)
+        if: matrix.musl
+        run: sudo apt-get install -y -qq musl-tools >/dev/null
       - name: Build
         shell: bash
-        working-directory: desktop
-        env:
-          VERSION: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
         run: |
-          set -e
-          go mod tidy
-          ld="-s -w -X main.Version=$VERSION"
-          out="drive-atlas-window-${{ matrix.goos }}-${{ matrix.arch }}"
-          if [ "${{ matrix.goos }}" = windows ]; then
-            ld="$ld -H=windowsgui"; out="$out.exe"; export CGO_ENABLED=0
-            # The .exe's own icon (Explorer, taskbar) and its high-DPI manifest.
-            go run github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0 generate icons -input icon.png -windowsfilename build/icon.ico -macfilename build/icon.icns
-            go run github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0 generate syso -arch ${{ matrix.arch }} -icon build/icon.ico \
-              -manifest build/drive-atlas-window.exe.manifest -out "rsrc_windows_${{ matrix.arch }}.syso"
-          else export CGO_ENABLED=1; fi
-          GOOS=${{ matrix.goos }} GOARCH=${{ matrix.arch }} go build -trimpath -ldflags "$ld" -o "../desktop-dist/$out" .
-          ls -la ../desktop-dist
-      - name: Vet
-        if: matrix.arch == 'amd64' || runner.os == 'Linux'
-        working-directory: desktop
-        shell: bash
-        run: CGO_ENABLED=$([ "${{ matrix.goos }}" = windows ] && echo 0 || echo 1) go vet .
-      - name: Self-test in a real window (page, drive list, POST through the web view)
-        if: "!(matrix.goos == 'darwin' && matrix.arch == 'amd64') && !(matrix.goos == 'windows' && matrix.arch == 'arm64')"
-        shell: bash
-        env:
-          DRIVE_ATLAS_SELFTEST: "1"
-          DRIVE_ATLAS_HOME: ${{ runner.temp }}/catalog
-        run: |
-          exe=./desktop-dist/drive-atlas-window-${{ matrix.goos }}-${{ matrix.arch }}
-          case "${{ runner.os }}" in
-            Linux) xvfb-run -a "$exe" ;;
-            Windows) "$exe.exe" | cat ;;
-            *) "$exe" ;;
-          esac
-      - name: Keep go.sum and the dependencies (for offline builds)
-        if: matrix.goos == 'linux' && matrix.arch == 'amd64'
-        working-directory: desktop
-        run: go mod vendor && tar -czf ../desktop-vendor.tgz go.mod go.sum vendor
+          cargo build --release --target ${{ matrix.target }}
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/drive-atlas${{ matrix.exe }} dist/drive-atlas-rust-${{ matrix.name }}${{ matrix.exe }}
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ matrix.goos }}-${{ matrix.arch }}
-          path: desktop-dist/*
-      - uses: actions/upload-artifact@v4
-        if: matrix.goos == 'linux' && matrix.arch == 'amd64'
-        with:
-          name: desktop-vendor
-          path: desktop-vendor.tgz
+          name: rust-${{ matrix.name }}
+          path: dist/*
 
   release:
-    # Runs for a pushed version tag, a release published on github.com,
-    # or a manual "Run workflow" with a tag.
-    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.event_name == 'workflow_dispatch'
-    needs: [test, disk-images, desktop]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
-    concurrency:
-      group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: The tag must say Rust
+        run: case "$TAG" in rust-v*) ;; *) echo "Rust releases are tagged rust-v…, got $TAG"; exit 1 ;; esac
+      - uses: actions/download-artifact@v4
         with:
-          fetch-depth: 0
-      - name: Use the tag's code if the tag exists
-        run: git checkout "refs/tags/$TAG" 2>/dev/null || echo "Tag $TAG is new – building from $(git rev-parse --short HEAD)"
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: The window apps built on each system
-        uses: actions/download-artifact@v4
-        with:
-          pattern: desktop-*-*
-          path: desktop-dist
+          pattern: rust-*
+          path: dist
           merge-multiple: true
-      - name: Build terminal and window apps for all platforms
-        run: ls -la desktop-dist && packaging/build-release.sh "$TAG"
-      - name: Sign (only when certificates are set up as secrets)
-        env:
-          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
-          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
-          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          MACOS_NOTARY_KEY_JSON: ${{ secrets.MACOS_NOTARY_KEY_JSON }}
-        run: packaging/sign.sh
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Publish (pre-release)
         run: |
+          cd dist && sha256sum * > SHA256SUMS && cd ..
+          ver="${TAG#rust-v}"
+          title="Drive Atlas $ver · Rust · terminal (preview)"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
-            # Add download help only if the release has no text of its own.
-            if [ -z "$(gh release view "$TAG" --json body -q .body)" ]; then
-              gh release edit "$TAG" --notes-file packaging/RELEASE_NOTES.md
-            fi
           else
-            gh release create "$TAG" dist/* --target "$(git rev-parse HEAD)" --notes-file packaging/RELEASE_NOTES.md \
-              --title "Drive Atlas $TAG"
+            gh release create "$TAG" dist/* --target "$(git rev-parse HEAD)" --prerelease \
+              --title "$title" --notes-file RELEASE_NOTES_RUST.md
           fi
