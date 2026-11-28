@@ -125,16 +125,16 @@ use std::path::Path;
 
 /// The USB link speed in words.
 pub fn usb_item(mbit: f64, kind: &str) -> Item {
-    let name = match mbit {
-        m if m == 1.5 => "USB 1 (1.5 Mbit/s)".to_string(),
-        m if m == 12.0 => "USB 1 (12 Mbit/s)".to_string(),
-        m if m == 480.0 => "USB 2 (480 Mbit/s)".to_string(),
-        m if m == 5000.0 => "USB 3 (5 Gbit/s)".to_string(),
-        m if m == 10000.0 => "USB 3.1/3.2 (10 Gbit/s)".to_string(),
-        m if m == 20000.0 => "USB 3.2 2×2 (20 Gbit/s)".to_string(),
-        m if m == 40000.0 => "USB4 / Thunderbolt (40 Gbit/s)".to_string(),
-        m => format!("USB at {m:.0} Mbit/s"),
-    };
+    let known = [
+        (1.5, "USB 1 (1.5 Mbit/s)"),
+        (12.0, "USB 1 (12 Mbit/s)"),
+        (480.0, "USB 2 (480 Mbit/s)"),
+        (5000.0, "USB 3 (5 Gbit/s)"),
+        (10000.0, "USB 3.1/3.2 (10 Gbit/s)"),
+        (20000.0, "USB 3.2 2×2 (20 Gbit/s)"),
+        (40000.0, "USB4 / Thunderbolt (40 Gbit/s)"),
+    ];
+    let name = known.iter().find(|(m, _)| *m == mbit).map(|(_, n)| n.to_string()).unwrap_or_else(|| format!("USB at {mbit:.0} Mbit/s"));
     let mut text = if kind.is_empty() { name } else { format!("{kind} over {name}") };
     let level = if mbit <= 480.0 {
         text += " – at most about 40 MB/s: a USB 3 port (often blue) and a USB 3 cable can be up to 10× faster";
