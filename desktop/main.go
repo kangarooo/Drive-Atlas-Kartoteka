@@ -27,6 +27,7 @@ var icon []byte
 
 func main() {
 	handler, startErr := pages()
+	handler, testing := selftest(handler)
 	var win *application.WebviewWindow
 	app := application.New(application.Options{
 		Name:        "Drive Atlas",
@@ -35,7 +36,7 @@ func main() {
 		Assets:      application.AssetOptions{Handler: handler},
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		Windows:     application.WindowsOptions{},
-		SingleInstance: &application.SingleInstanceOptions{
+		SingleInstance: singleInstance(testing, &application.SingleInstanceOptions{
 			UniqueID: "lv.astravita.driveatlas",
 			// Started again from the menu or a shortcut: bring the open window forward.
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
@@ -45,7 +46,7 @@ func main() {
 					win.Focus()
 				}
 			},
-		},
+		}),
 	})
 	win = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
@@ -101,4 +102,13 @@ func htmlEscape(s string) string {
 		}
 	}
 	return string(out)
+}
+
+// singleInstance leaves out the single-instance lock in the self-test, so a
+// test can run next to an open Drive Atlas.
+func singleInstance(testing bool, o *application.SingleInstanceOptions) *application.SingleInstanceOptions {
+	if testing {
+		return nil
+	}
+	return o
 }
