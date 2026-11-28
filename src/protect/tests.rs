@@ -492,7 +492,7 @@ fn backup_keeps_system_settings_and_scripts() {
     let mut ar = tar::Archive::new(std::fs::File::open(&res.file).unwrap());
     let names: Vec<String> = ar.entries().unwrap().flatten().map(|e| e.path().unwrap().to_string_lossy().into_owned()).collect();
     for want in [
-        format!("system-config{etc_s}"),
+        format!("system-config{}", etc_s.replace('\\', "/")),
         "reinstall-apps.sh".into(),
         "save-before-reinstall.sh".into(),
         "copy-system-settings-with-sudo.sh".into(),
