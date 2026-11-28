@@ -13,8 +13,8 @@
 | **Debian, Ubuntu, Mint** | `drive-atlas_*_amd64.deb` (ARM: `_arm64.deb`) – `sudo apt install ./drive-atlas_*.deb` | menu entry + `drive-atlas` command |
 | Linux on ARM (Raspberry Pi etc.) | `drive-atlas-linux-arm64.tar.gz`, `drive-atlas-linux-arm64` | same, for ARM |
 
-The window app opens in your web browser, but it runs only on your own computer: nothing is uploaded.
-It closes by itself a minute after you close its browser tab.
+The window app opens in a window of its own (no browser, no network port) and runs only on your own computer: nothing is uploaded.
+On Linux it needs WebKitGTK 6.0 (Ubuntu/Kubuntu 24.04+, Fedora 39+, Debian 13); on older systems it opens in your web browser instead.
 
 **Windows:** double-click `drive-atlas-windows-amd64.exe`. If SmartScreen warns, choose *More info → Run anyway* (the app is not code-signed yet).
 

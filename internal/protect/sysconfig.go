@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/md5"
 	"encoding/hex"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"io"
 	"os"
 	"os/exec"
@@ -106,7 +107,7 @@ func changedConffiles() []string {
 	if _, err := exec.LookPath("dpkg-query"); err != nil {
 		return nil
 	}
-	out, err := exec.Command("dpkg-query", "-W", "-f", "${Conffiles}\n").Output()
+	out, err := hidecmd.Command("dpkg-query", "-W", "-f", "${Conffiles}\n").Output()
 	if err != nil {
 		return nil
 	}

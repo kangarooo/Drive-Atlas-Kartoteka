@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,7 +103,7 @@ func Find(home, name string) (Plugin, bool) {
 
 // Run runs a command plugin attached to this terminal and returns its exit code.
 func Run(p Plugin, home, version string, args []string) (int, error) {
-	cmd := exec.Command(p.Path, args...)
+	cmd := hidecmd.Command(p.Path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(os.Environ(), "DRIVE_ATLAS_HOME="+home, "DRIVE_ATLAS_VERSION="+version)
 	err := cmd.Run()
@@ -154,7 +155,7 @@ func Fire(home, version, event string, payload any) []HookResult {
 	var out []HookResult
 	for _, h := range hooks {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		cmd := exec.CommandContext(ctx, h)
+		cmd := hidecmd.CommandContext(ctx, h)
 		cmd.Stdin = bytes.NewReader(body)
 		cmd.Env = append(os.Environ(), "DRIVE_ATLAS_HOME="+home, "DRIVE_ATLAS_VERSION="+version, "DRIVE_ATLAS_EVENT="+event)
 		var buf bytes.Buffer

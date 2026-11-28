@@ -1,7 +1,9 @@
 package web
 
 import (
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/opener"
 	"net/http"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -155,6 +157,21 @@ func (s *server) handleLabels(w http.ResponseWriter, r *http.Request) {
 	page, err := qr.LabelsHTML(ds)
 	if err != nil {
 		fail(w, 422, err.Error())
+		return
+	}
+	if r.URL.Query().Get("open") == "1" {
+		// From the app window: open the labels in the browser to print them.
+		f, err := os.CreateTemp("", "drive-atlas-labels-*.html")
+		if err == nil {
+			_, _ = f.WriteString(page)
+			f.Close()
+			err = opener.Open(f.Name())
+		}
+		if err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

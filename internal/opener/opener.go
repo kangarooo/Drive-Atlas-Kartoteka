@@ -2,6 +2,7 @@
 package opener
 
 import (
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"os/exec"
 	"runtime"
 )
@@ -16,9 +17,9 @@ func Open(path string) error {
 func Reveal(path, dir string) error {
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.Command("open", "-R", path).Start()
+		return hidecmd.Command("open", "-R", path).Start()
 	case "windows":
-		return exec.Command("explorer", "/select,", path).Start()
+		return hidecmd.Command("explorer", "/select,", path).Start()
 	default:
 		return command(dir).Start()
 	}
@@ -29,20 +30,20 @@ func Reveal(path, dir string) error {
 func OpenWith(app, path string) error {
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.Command("open", "-a", app, path).Start()
+		return hidecmd.Command("open", "-a", app, path).Start()
 	default:
-		return exec.Command(app, path).Start()
+		return hidecmd.Command(app, path).Start()
 	}
 }
 
 func command(path string) *exec.Cmd {
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.Command("open", path)
+		return hidecmd.Command("open", path)
 	case "windows":
 		// rundll32 opens files and links without flashing a console window.
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", path)
+		return hidecmd.Command("rundll32", "url.dll,FileProtocolHandler", path)
 	default:
-		return exec.Command("xdg-open", path)
+		return hidecmd.Command("xdg-open", path)
 	}
 }

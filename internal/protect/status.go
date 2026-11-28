@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"os/exec"
 	"runtime"
 	"sort"
@@ -237,7 +238,7 @@ func smart(device string) (Warning, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, "smartctl", "-H", "-A", "-j", dev).Output()
+	out, _ := hidecmd.CommandContext(ctx, "smartctl", "-H", "-A", "-j", dev).Output()
 	var r struct {
 		Status struct {
 			Passed *bool `json:"passed"`
@@ -289,7 +290,7 @@ func InstalledApps() string {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		out, err := exec.CommandContext(ctx, c[0], c[1:]...).Output()
+		out, err := hidecmd.CommandContext(ctx, c[0], c[1:]...).Output()
 		cancel()
 		if err != nil && len(out) == 0 {
 			continue

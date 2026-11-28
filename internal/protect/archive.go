@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kangarooo/drive-atlas-kartoteka/internal/hidecmd"
 	"io"
 	"os"
 	"os/exec"
@@ -83,7 +84,7 @@ func externalCompressor(out io.Writer, prog string, args ...string) (io.WriteClo
 	if err != nil {
 		return nil, fmt.Errorf("the %s program isn't installed; choose tar.gz, or install %s", prog, prog)
 	}
-	cmd := exec.Command(p, args...)
+	cmd := hidecmd.Command(p, args...)
 	cmd.Stdout = out
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -360,7 +361,7 @@ func openArchive(file, password string) (io.ReadCloser, error) {
 			f.Close()
 			return nil, errors.New("this backup is compressed with zstandard: install the zstd program to open it")
 		}
-		cmd := exec.Command(p, "-d", "-c", "-q")
+		cmd := hidecmd.Command(p, "-d", "-c", "-q")
 		cmd.Stdin = br
 		out, err := cmd.StdoutPipe()
 		if err != nil {

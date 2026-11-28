@@ -1,0 +1,11 @@
+# AppArmor profile for the Drive Atlas window app. It confines nothing; it
+# only lets WebKitGTK's web-content sandbox (bubblewrap) create the user
+# namespaces it needs on Ubuntu 24.04 and newer.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile drive-atlas-window /usr/bin/drive-atlas-window flags=(unconfined) {
+  userns,
+
+  include if exists <local/drive-atlas-window>
+}

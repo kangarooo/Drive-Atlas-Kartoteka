@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Drive Atlas for the current user (no root needed):
-#   ~/.local/bin/drive-atlas   – one program: the terminal version in a terminal,
-#                                the window app from the applications menu
+#   ~/.local/bin/drive-atlas         – the terminal version (and `drive-atlas gui`)
+#   ~/.local/bin/drive-atlas-window  – the window app, from the applications menu
 set -e
 cd "$(dirname "$0")"
 BIN="$HOME/.local/bin"
@@ -9,6 +9,9 @@ APPS="$HOME/.local/share/applications"
 ICONS="$HOME/.local/share/icons/hicolor/256x256/apps"
 mkdir -p "$BIN" "$APPS" "$ICONS"
 install -m 755 drive-atlas "$BIN/drive-atlas"
+# The window app (needs WebKitGTK 6.0 – Ubuntu/Kubuntu 24.04 and newer; on older
+# systems Drive Atlas opens in the web browser instead).
+[ -f drive-atlas-window ] && install -m 755 drive-atlas-window "$BIN/drive-atlas-window"
 install -m 644 drive-atlas.png "$ICONS/drive-atlas.png"
 sed "s|^Exec=.*|Exec=$BIN/drive-atlas gui --quit-when-closed|" drive-atlas.desktop > "$APPS/drive-atlas.desktop"
 # Remove what versions before 1.4 installed under the old names.
