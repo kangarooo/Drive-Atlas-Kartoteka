@@ -483,7 +483,10 @@ fn flatpak_apps() -> Vec<App> {
     apps
 }
 
-pub fn parse_flatpak_list(out: &[u8], app_dir: Option<&dyn Fn(&str, &str) -> PathBuf>) -> Vec<App> {
+/// Where a Flatpak is installed, from its ID and installation (user/system).
+pub type AppDirFn = dyn Fn(&str, &str) -> PathBuf;
+
+pub fn parse_flatpak_list(out: &[u8], app_dir: Option<&AppDirFn>) -> Vec<App> {
     let mut apps = Vec::new();
     for l in String::from_utf8_lossy(out).lines() {
         let f: Vec<&str> = l.split('\t').collect();
