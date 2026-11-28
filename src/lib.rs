@@ -30,6 +30,7 @@ pub mod query;
 pub mod scan;
 pub mod similar;
 pub mod tidy;
+pub mod tui;
 pub mod understand;
 pub mod vault;
 pub mod versions;

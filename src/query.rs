@@ -342,6 +342,7 @@ fn has_tag(tags: &str, word: &str) -> bool {
 }
 
 /// A search result.
+#[derive(Clone)]
 pub struct Hit {
     pub drive: Drive,
     pub entry: Entry,

@@ -1142,7 +1142,7 @@ fn dir_of(p: &str) -> String {
 }
 
 /// Like Go's Duration.Round(time.Second).String(): "3s", "1m5s", "1h0m2s".
-fn go_duration(d: Duration) -> String {
+pub(crate) fn go_duration(d: Duration) -> String {
     let s = d.as_secs_f64().round() as u64;
     match (s / 3600, (s % 3600) / 60, s % 60) {
         (0, 0, s) => format!("{s}s"),

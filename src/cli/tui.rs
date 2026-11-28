@@ -1,7 +1,7 @@
-//! The terminal browser (drive-atlas ui).
+//! drive-atlas ui: the terminal browser.
 use anyhow::Result;
 use atlas::catalog::Store;
 
-pub fn run(_st: &Store) -> Result<()> {
-    anyhow::bail!("not yet")
+pub fn run(st: &Store) -> Result<()> {
+    atlas::tui::run(st)
 }
