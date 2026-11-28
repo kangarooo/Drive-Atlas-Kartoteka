@@ -105,9 +105,11 @@ func htmlEscape(s string) string {
 }
 
 // singleInstance leaves out the single-instance lock in the self-test, so a
-// test can run next to an open Drive Atlas.
+// test can run next to an open Drive Atlas, and where it can't work.
 func singleInstance(testing bool, o *application.SingleInstanceOptions) *application.SingleInstanceOptions {
-	if testing {
+	// On Linux the lock needs the desktop's session bus (D-Bus); without one
+	// (a bare X session, ssh) Wails would stop the app, so do without the lock.
+	if testing || !sessionBusAvailable() {
 		return nil
 	}
 	return o
