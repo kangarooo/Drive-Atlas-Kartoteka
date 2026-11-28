@@ -239,5 +239,5 @@ jobs:
             fi
           else
             gh release create "$TAG" dist/* --target "$(git rev-parse HEAD)" --notes-file packaging/RELEASE_NOTES.md \
-              --title "Drive Atlas $TAG"
+              --title "Drive Atlas $TAG · Go · app window (Wails)"
           fi

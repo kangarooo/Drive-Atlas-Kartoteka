@@ -1,0 +1,58 @@
+name: Label releases by language
+
+# Run once by hand (Actions → "Label releases by language" → Run workflow).
+# It renames every release so the title says which language and which kind
+# of window it is, and adds a second tag with the language to each version:
+#
+#   0.1.0 – 1.7.0   Go, window app in the web browser      tag go-web-<version>
+#   1.8.0 and later Go, own app window (Wails)             tag go-wails-<version>
+#   rust-v…         Rust                                    (named by the Rust branch's own workflow)
+#
+# Nothing is rebuilt and no download changes; the original tags stay.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only show what would change"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      DRY: ${{ inputs.dry_run }}
+    steps:
+      - name: Rename releases and add language tags
+        run: |
+          set -e
+          gh api "repos/$REPO/releases?per_page=100" --paginate \
+            --jq '.[] | [.id, .tag_name, .name, (.target_commitish)] | @tsv' |
+          while IFS="$(printf '\t')" read -r id tag name target; do
+            case "$tag" in rust-*) continue ;; esac
+            ver="${tag#v}"
+            major="${ver%%.*}"; rest="${ver#*.}"; minor="${rest%%.*}"
+            if [ "$major" -gt 1 ] || { [ "$major" -eq 1 ] && [ "$minor" -ge 8 ]; }; then
+              kind="Go · app window (Wails)"; extra="go-wails-v$ver"
+            else
+              kind="Go · browser window"; extra="go-web-v$ver"
+            fi
+            note=""; [ "$tag" = "0.1.0" ] && note=" (first test)"
+            title="Drive Atlas $tag · $kind$note"
+            sha=$(gh api "repos/$REPO/git/ref/tags/$tag" --jq '.object.sha')
+            # Annotated tags point at a tag object; find the commit.
+            if [ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq '.object.type')" = tag ]; then
+              sha=$(gh api "repos/$REPO/git/tags/$sha" --jq '.object.sha')
+            fi
+            echo "$tag → \"$title\", extra tag $extra at ${sha:0:7}"
+            [ "$DRY" = true ] && continue
+            [ "$name" = "$title" ] || gh api -X PATCH "repos/$REPO/releases/$id" -f name="$title" >/dev/null
+            gh api "repos/$REPO/git/ref/tags/$extra" >/dev/null 2>&1 ||
+              gh api "repos/$REPO/git/refs" -f ref="refs/tags/$extra" -f sha="$sha" >/dev/null
+          done
