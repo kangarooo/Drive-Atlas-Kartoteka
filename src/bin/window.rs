@@ -75,6 +75,9 @@ fn run() -> anyhow::Result<()> {
             // Off the window's thread: scans, checks and searches can take a while.
             std::thread::spawn(move || {
                 let req = to_request(&request);
+                if std::env::var_os("DRIVE_ATLAS_DEBUG").is_some() {
+                    eprintln!("{} {} body {} bytes", req.method, req.path, req.body.len());
+                }
                 let mut res = srv.handle(&req);
                 if req.method == "HEAD" {
                     res.body.clear();

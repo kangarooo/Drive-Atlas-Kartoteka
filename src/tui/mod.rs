@@ -80,7 +80,7 @@ impl DriveView {
 }
 
 enum Msg {
-    Progress(u64, u64),
+    Progress(String),
     Done(String, Result<scan::ScanResult>),
     Health(String),
 }
@@ -345,7 +345,9 @@ impl App<'_> {
                 }
                 // Bring the catalog of a known drive up to date in the background.
                 for (d, _) in &here {
-                    if !d.no_auto_sync && d.role != "system" && d.folder.is_empty() && !d.last_scan.is_zero() && self.scanning.is_empty() {
+                    if self.scanning.is_empty()
+                        && (d.scan_unfinished || (!d.no_auto_sync && d.role != "system" && d.folder.is_empty() && !d.last_scan.is_zero()))
+                    {
                         self.start_scan(d.clone());
                     }
                 }
@@ -850,10 +852,10 @@ impl App<'_> {
                 let st = Store::open(home)?;
                 let tx2 = tx.clone();
                 let mut last = Instant::now();
-                let mut progress = move |files: u64, bytes: u64, _p: &str| {
+                let mut progress = move |p: &scan::Progress| {
                     if last.elapsed() > Duration::from_millis(200) {
                         last = Instant::now();
-                        let _ = tx2.send(Msg::Progress(files, bytes));
+                        let _ = tx2.send(Msg::Progress(p.line()));
                     }
                 };
                 let sub = if d.folder.is_empty() { d.scan_root.clone() } else { String::new() };
@@ -872,9 +874,7 @@ impl App<'_> {
     fn message(&mut self, m: Msg) {
         match m {
             Msg::Health(s) => self.set_status(s),
-            Msg::Progress(files, bytes) => {
-                self.set_status(format!("Scanning {} – {} files, {}", self.scanning, format::int(files as i64), format::usize_fmt(bytes)))
-            }
+            Msg::Progress(line) => self.set_status(format!("Scanning {} – {line}", self.scanning)),
             Msg::Done(id, res) => {
                 let name = std::mem::take(&mut self.scanning);
                 let r = match res {

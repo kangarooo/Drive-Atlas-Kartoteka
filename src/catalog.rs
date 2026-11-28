@@ -84,6 +84,10 @@ pub struct Drive {
     pub host: String,
     #[serde(default, rename = "createdAt")]
     pub created_at: GoTime,
+    /// The last scan was interrupted (drive unplugged, program closed): it
+    /// continues the next time the drive is connected.
+    #[serde(default, rename = "scanUnfinished", skip_serializing_if = "is_false")]
+    pub scan_unfinished: bool,
     /// Fields this version doesn't know (written by a newer version): kept as they are.
     #[serde(flatten)]
     pub extra: Map<String, Value>,

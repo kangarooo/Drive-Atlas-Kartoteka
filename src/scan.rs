@@ -52,8 +52,55 @@ pub enum HashMode {
     Full,
 }
 
-/// Called with (files, bytes, current path).
-pub type ProgressFn<'a> = dyn FnMut(u64, u64, &str) + 'a;
+/// Where a scan is: called now and then while it runs.
+#[derive(Clone, Debug, Default)]
+pub struct Progress {
+    /// "walk" (listing and reading files) or "thumbs" (making previews).
+    pub phase: &'static str,
+    pub files: u64,
+    pub bytes: u64,
+    /// The file being read now.
+    pub path: String,
+    pub thumbs: u64,
+    pub thumbs_total: u64,
+    /// About how many bytes the scan will read in all (the used space of the
+    /// drive, or what the last scan found), when it can be told.
+    pub estimate: Option<u64>,
+    pub elapsed: Duration,
+}
+
+impl Progress {
+    /// Percent done, never 100 before the end.
+    pub fn percent(&self) -> Option<u8> {
+        if self.phase == "thumbs" {
+            return (self.thumbs_total > 0).then(|| (100 * self.thumbs / self.thumbs_total).min(99) as u8);
+        }
+        self.estimate.filter(|e| *e > 0).map(|e| (100 * self.bytes / e).min(99) as u8)
+    }
+    /// Files per second and megabytes per second so far.
+    pub fn speed(&self) -> (f64, f64) {
+        let s = self.elapsed.as_secs_f64().max(0.001);
+        (self.files as f64 / s, self.bytes as f64 / 1048576.0 / s)
+    }
+    /// One line for people: "45% · Photos/2024/Trip · 1 234 files, 3.2 GB · 850 files/s, 120 MB/s".
+    pub fn line(&self) -> String {
+        let pct = self.percent().map(|p| format!("{p}% · ")).unwrap_or_default();
+        if self.phase == "thumbs" {
+            return format!("{pct}previews {}/{}", self.thumbs, self.thumbs_total);
+        }
+        let (fps, mbs) = self.speed();
+        let dir = self.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("/");
+        format!(
+            "{pct}{dir} · {} files, {} · {:.0} files/s, {:.0} MB/s",
+            crate::format::int(self.files as i64),
+            crate::format::usize_fmt(self.bytes),
+            fps,
+            mbs
+        )
+    }
+}
+
+pub type ProgressFn<'a> = dyn FnMut(&Progress) + 'a;
 
 /// Which previews are kept in the catalog.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -112,6 +159,8 @@ pub struct ScanResult {
     pub first_errors: Vec<String>,
     pub duration: Duration,
     pub root: PathBuf,
+    /// The drive went away while previews were made: they continue next time.
+    pub unfinished: bool,
     /// Files changed by another program since their folder store was written.
     pub changed: Vec<crate::folderstore::Conflict>,
 }
@@ -152,17 +201,30 @@ pub fn scan_drive(store: &Store, d: &Drive, mount: &Path, sub: &str, mut opt: Op
     let old = store.entries(&d.id)?;
     let prev: HashMap<&str, &Entry> = if d.scan_root == sub { old.iter().map(|e| (e.path.as_str(), e)).collect() } else { HashMap::new() };
     let root_dev = device_id(&meta);
+    // Still the same disk at the mount point (an unplugged drive leaves an empty folder, or none).
+    let still_there = || fs::metadata(&root).map(|m| device_id(&m) == root_dev).unwrap_or(false);
     let own_dir = fs::canonicalize(&store.home).unwrap_or_else(|_| store.home.clone());
+
+    let estimate = estimate_bytes(d, mount, &sub, &old);
+    // Marked until the scan has finished: an interrupted scan continues next time.
+    store.update_drive(&d.id, |dd| dd.scan_unfinished = true)?;
+    let mut last_save = Instant::now();
+    let mut gone = false;
 
     let mut entries: Vec<Entry> = Vec::new();
     let mut photos_by_dir: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
-    let mut last = Instant::now();
+    // The first file is reported at once, then a few times a second.
+    let mut last = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
     let mut stack: Vec<(PathBuf, String)> = vec![(root.clone(), String::new())];
     while let Some((dir, rel_dir)) = stack.pop() {
         let rd = match fs::read_dir(&dir) {
             Ok(rd) => rd,
             Err(e) => {
                 note_error(&mut res, &dir, &e);
+                if !still_there() {
+                    gone = true; // the drive was unplugged
+                    break;
+                }
                 continue;
             }
         };
@@ -255,10 +317,35 @@ pub fn scan_drive(store: &Store, d: &Drive, mount: &Path, sub: &str, mut opt: Op
             if last.elapsed() > Duration::from_millis(150) {
                 last = Instant::now();
                 if let Some(f) = opt.progress.as_mut() {
-                    f(res.files, res.bytes, &rel);
+                    let p = Progress {
+                        phase: "walk",
+                        files: res.files,
+                        bytes: res.bytes,
+                        path: rel.clone(),
+                        estimate,
+                        elapsed: start.elapsed(),
+                        ..Default::default()
+                    };
+                    f(&p);
                 }
             }
         }
+        // Now and then keep what is known so far, so little is lost if the
+        // program is closed or the drive pulled out.
+        if last_save.elapsed() > Duration::from_secs(120) {
+            last_save = Instant::now();
+            let _ = store.save_entries(&d.id, merged(&entries, &old, d.scan_root == sub));
+        }
+    }
+    if gone || !still_there() {
+        let n = res.files;
+        store.save_entries(&d.id, merged(&entries, &old, d.scan_root == sub))?;
+        store.update_drive(&d.id, |dd| dd.last_seen = GoTime::now())?;
+        bail!(
+            "{} was disconnected during the scan: {} files read so far are kept; the scan continues the next time it is connected",
+            d.label,
+            crate::format::int(n as i64)
+        );
     }
 
     // Ratings, labels and words from XMP sidecars (Lightroom & co) and from
@@ -271,8 +358,13 @@ pub fn scan_drive(store: &Store, d: &Drive, mount: &Path, sub: &str, mut opt: Op
             entries.iter_mut().for_each(|e| e.thumb = false);
             let _ = fs::remove_dir_all(store.home.join("thumbs").join(&d.id));
         }
-        res.thumbs = make_thumbs(store, &d.id, &root, &mut entries, &photos_by_dir, mode, thumb_size);
+        let base = Progress { phase: "thumbs", files: res.files, bytes: res.bytes, estimate, ..Default::default() };
+        res.thumbs =
+            make_thumbs(store, &d.id, &root, &mut entries, &photos_by_dir, mode, thumb_size, &base, start, opt.progress.as_deref_mut());
     }
+    // Pulled out while previews were made: the file list is complete, the
+    // previews continue next time.
+    let finished = still_there();
     // Folder store files were read above; they aren't shown as files.
     entries.retain(|e| e.is_dir || !crate::folderstore::is_store(e.name()));
     let (count, total) = entries.iter().filter(|e| !e.is_dir).fold((0i64, 0u64), |(n, b), e| (n + 1, b + e.size as u64));
@@ -284,9 +376,41 @@ pub fn scan_drive(store: &Store, d: &Drive, mount: &Path, sub: &str, mut opt: Op
         dd.total_bytes = total;
         dd.scan_root = sub.clone();
         dd.thumb_mode = mode.as_str().into();
+        dd.scan_unfinished = !finished;
     })?;
+    res.unfinished = !finished;
     res.duration = start.elapsed();
     Ok(res)
+}
+
+/// This scan's entries, and the last scan's for what it hasn't reached.
+fn merged(new: &[Entry], old: &[Entry], same_root: bool) -> Vec<Entry> {
+    let mut out = new.to_vec();
+    if same_root {
+        let seen: std::collections::HashSet<&str> = new.iter().map(|e| e.path.as_str()).collect();
+        out.extend(old.iter().filter(|e| !seen.contains(e.path.as_str())).cloned());
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out
+}
+
+/// About how many bytes a scan will read: what the last scan of the same
+/// folder found, or for a first scan of a whole drive its used space.
+pub fn estimate_bytes(d: &Drive, mount: &Path, sub: &str, old: &[Entry]) -> Option<u64> {
+    let before: u64 = if d.scan_root == sub { old.iter().filter(|e| !e.is_dir).map(|e| e.size.max(0) as u64).sum() } else { 0 };
+    if before > 0 {
+        return Some(before);
+    }
+    if d.folder.is_empty() && sub.is_empty() {
+        let vols = crate::drives::list().unwrap_or_default();
+        // Only a drive mounted right there: a folder inside a bigger disk can't be told by its disk.
+        if let Some(v) = vols.iter().find(|v| Path::new(&v.mount_point) == mount) {
+            if v.capacity > v.free {
+                return Some(v.capacity - v.free);
+            }
+        }
+    }
+    None
 }
 
 /// (entry index, got its own preview, (fingerprint, colour words)).
@@ -295,6 +419,7 @@ type ThumbResult = (usize, bool, Option<(String, String)>);
 /// Makes the folder covers (the middle photo of each folder) and, in All
 /// and Large mode, a preview of every photo, on several threads. Also fills
 /// in each photo's fingerprint and colour words.
+#[allow(clippy::too_many_arguments)] // private; one call site
 fn make_thumbs(
     store: &Store,
     drive_id: &str,
@@ -303,6 +428,9 @@ fn make_thumbs(
     photos_by_dir: &std::collections::BTreeMap<String, Vec<usize>>,
     mode: ThumbMode,
     size: u32,
+    base: &Progress,
+    start: Instant,
+    mut progress: Option<&mut ProgressFn<'_>>,
 ) -> u64 {
     use crate::catalog::has_thumb;
     // (entry index, destination, is a folder cover)
@@ -332,6 +460,7 @@ fn make_thumbs(
     let results: std::sync::Mutex<Vec<ThumbResult>> = Default::default();
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(8);
     let snapshot: Vec<(String, String)> = entries.iter().map(|e| (e.path.clone(), e.ext())).collect();
+    let total = jobs.len() as u64;
     std::thread::scope(|s| {
         for _ in 0..workers {
             s.spawn(|| loop {
@@ -348,6 +477,18 @@ fn make_thumbs(
                     results.lock().unwrap().push((*i, ok && !*cover, info));
                 }
             });
+        }
+        if let Some(f) = progress.as_mut() {
+            while next.load(std::sync::atomic::Ordering::Relaxed) < jobs.len() {
+                let p = Progress {
+                    thumbs: made.load(std::sync::atomic::Ordering::Relaxed),
+                    thumbs_total: total,
+                    elapsed: start.elapsed(),
+                    ..base.clone()
+                };
+                f(&p);
+                std::thread::sleep(Duration::from_millis(200));
+            }
         }
     });
     for (i, thumb, info) in results.into_inner().unwrap() {
@@ -420,5 +561,57 @@ mod tests {
         let es = st.entries("d1").unwrap();
         assert!(es.iter().all(|e| !crate::folderstore::is_store(e.name())), "the store file isn't shown");
         assert_eq!(es.iter().find(|e| e.path == "Shoot/a.txt").unwrap().rating, 3);
+    }
+
+    #[test]
+    fn an_interrupted_scan_keeps_what_it_had_and_continues() {
+        let cat = tempfile::tempdir().unwrap();
+        let drive = tempfile::tempdir().unwrap();
+        let root = drive.path().join("disk");
+        let st = Store::open(cat.path()).unwrap();
+        for d in ["A", "B", "C"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+            fs::write(root.join(d).join("f.txt"), d).unwrap();
+        }
+        let d = Drive { id: "d1".into(), label: "Disk".into(), ..Default::default() };
+        st.put_drive(d.clone()).unwrap();
+        scan_drive(&st, &d, &root, "", Options::default()).unwrap();
+        assert!(!st.drive("d1").unwrap().scan_unfinished);
+        // Unplugged right after the first file.
+        let r2 = root.clone();
+        let mut pulled = move |p: &Progress| {
+            assert_eq!(p.phase, "walk");
+            let _ = fs::remove_dir_all(&r2);
+        };
+        let d = st.drive("d1").unwrap();
+        let err = scan_drive(&st, &d, &root, "", Options { progress: Some(&mut pulled), ..Default::default() }).unwrap_err();
+        assert!(err.to_string().contains("continues the next time"), "{err}");
+        let dd = st.drive("d1").unwrap();
+        assert!(dd.scan_unfinished);
+        assert_eq!(st.entries("d1").unwrap().iter().filter(|e| !e.is_dir).count(), 3, "nothing catalogued is lost");
+        // Plugged in again: the scan finishes.
+        for d in ["A", "B", "C"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+            fs::write(root.join(d).join("f.txt"), d).unwrap();
+        }
+        scan_drive(&st, &dd, &root, "", Options::default()).unwrap();
+        assert!(!st.drive("d1").unwrap().scan_unfinished);
+    }
+
+    #[test]
+    fn progress_tells_percent_and_speed() {
+        let p = Progress {
+            phase: "walk",
+            files: 100,
+            bytes: 50_000_000,
+            path: "Photos/2024/a.jpg".into(),
+            estimate: Some(200_000_000),
+            elapsed: Duration::from_secs(2),
+            ..Default::default()
+        };
+        assert_eq!(p.percent(), Some(25));
+        assert_eq!(p.line(), "25% · Photos/2024 · 100 files, 47.7 MB · 50 files/s, 24 MB/s");
+        let t = Progress { phase: "thumbs", thumbs: 5, thumbs_total: 10, ..p };
+        assert_eq!(t.line(), "50% · previews 5/10");
     }
 }

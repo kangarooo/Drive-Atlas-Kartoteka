@@ -5,14 +5,13 @@ remembers every file and folder on it – with dates, sizes and photo details �
 so you can browse and search it even when it is unplugged.
 
 This branch (`drive-atlas-rust`) is a **complete rewrite in Rust**. Every part of
-the Go version has been ported (the table below); it is still a preview
-(`2.0.0-alpha`), so keep the Go version at hand until it has been used for a while.
+the Go version has been ported (the table below), plus a few new things.
 
 | Branch | Language | Window app | Releases |
 |---|---|---|---|
 | `main` | Go | own app window (Wails), since 1.8.0 | `v1.8.0`… titled "· Go · app window (Wails)", extra tags `go-wails-v…` |
 | `drive-atlas-go-web` | Go | in the web browser (0.1.0 – 1.7.0) | titled "· Go · browser window", extra tags `go-web-v…` |
-| **`drive-atlas-rust`** | **Rust** | own app window (wry: WebView2 / WKWebView / WebKitGTK) | **`rust-v2.0.0-alpha.1`…** titled "· Rust · …", marked as pre-releases |
+| **`drive-atlas-rust`** | **Rust** | own app window (wry: WebView2 / WKWebView / WebKitGTK) | **`rust-v2.0.0`…** titled "· Rust · terminal and app window" (the `-alpha` ones before it were previews) |
 
 ## Same catalog as the Go version
 
@@ -52,29 +51,40 @@ the Go version reads the Rust-written catalog.
 | Disk images (`image mount/unmount/unpack/homes/import`) | ✅ |
 | Terminal UI (`ui`, ratatui): sidebar, two panels with copy/move/compare/undo, search, preview with pictures | ✅ |
 | Window app (`gui`, `drive-atlas-window`): the same screens (`ui/index.html`) and the same 57 API routes as Go | ✅ |
+| New drive popup with naming and speed test, scan progress (percent, folder, speed), interrupted scans continue, previews on/off any time | ✅ new in 2.0.0 |
+
+## Plugging in a drive
+
+- **A new drive** – the window app asks for its name and where it is kept, whether to save
+  previews, and offers a **speed test** (a 256 MB test file, written, read back, deleted).
+  Then it lists the files. You are asked once per drive; add it later from the sidebar.
+- **A known drive whose speed was never measured** – asked once; test again any time from
+  *Health* (or `drive-atlas health speed <drive>`).
+- **While it is scanned** you see how far it is (percent of the used space, or of what the
+  last scan found), the folder being read now, and how fast (files/s, MB/s) – in the window
+  app's footer and drive card, in `drive-atlas scan` and in `drive-atlas ui`.
+- **Unplugged in the middle of a scan?** What was read is kept, the drive is marked
+  "scan interrupted", and the scan continues by itself the next time it is connected (the
+  window app, `drive-atlas ui`, `drive-atlas watch --sync`), or with `drive-atlas scan`.
+  Files already read aren't read again (hashes, photo details and previews are reused).
+- **Previews on or off** – the *Save previews* checkbox on each drive card (or *Details*),
+  any time: turning it off asks whether to keep or delete the previews saved so far;
+  turning it on makes them now (or the next time the drive is connected).
+  In the terminal: `drive-atlas info <drive> --thumbs none|cover|all|large [--delete-previews]`.
 
 ## Commands
 
-```
-drive-atlas drives                    catalogued drives (online/offline) and new ones
-drive-atlas add <path> [--label …]    add the drive containing <path> (or ~/a folder) and scan it
-drive-atlas scan [drive] [--hash quick|full]
-drive-atlas ls <drive>[:folder] [-l] [--json]
-drive-atlas search <query…>           e.g. drive-atlas search ext:cr3 smith date:2024-06
-drive-atlas info <drive> [--location "shelf B"] [--notes …] [--role backup] [--auto-sync false]
-drive-atlas label <drive> <new label>
-drive-atlas forget <drive>
-drive-atlas fav [add|rm <drive>:<path>]
-drive-atlas health [check|speed|history <drive>]
-drive-atlas offload <card> --to <drive>:<folder> --to <drive>:<folder>
-drive-atlas reinstall check|backup|apps|restore …
-drive-atlas ui                        the terminal browser
-drive-atlas gui [--browser]           the window app
-drive-atlas version
-```
+All of them (`drive-atlas <command> --help` for details):
 
-`drive-atlas --help` lists every command (dupes, similar, versions, diff, plans, apply,
-undo, rate, cull, export, publish, image, watch, …).
+| | |
+|---|---|
+| **Drives** | `drives` · `add <path>` · `scan [drive]` · `info <drive> [--location …] [--notes …] [--role …] [--auto-sync …] [--thumbs …] [--delete-previews]` · `label` · `forget` · `watch [--sync]` · `open` · `qr-label` |
+| **Finding** | `ls <drive>[:folder]` · `search <query…>` · `fav [add\|rm]` · `understand [--ai]` · `words` · `index-desktop` |
+| **Cleaning up** | `dupes` · `similar` · `pairs` · `versions` · `folders` · `flatten` · `rename-files` · `sort` · `organize` · `diff` · `plans` · `plan` · `apply` · `undo` |
+| **Photos** | `rate` · `cull sync\|sessions\|undo` · `lightroom` · `folder-store write` · `export` · `publish wordpress\|rclone` |
+| **Keeping files safe** | `health [check\|speed\|history <drive>]` · `offload` · `backups` · `reinstall check\|backup\|apps\|restore` · `backup ls\|show` · `image mount\|unmount\|unpack\|homes\|import` |
+| **Interfaces** | `ui` (terminal) · `gui [--browser] [--no-browser] [--addr …]` (window app; also `drive-atlas-window`) |
+| **More** | `plugins` (command plugins `drive-atlas-<name>` and hooks: drive-connected, drive-checked, scan-done, offload-done, plan-applied) · `version` |
 
 ## Building
 
@@ -90,7 +100,7 @@ Without it, `drive-atlas gui` opens the same screens in the browser.
 
 Releases are built by GitHub for Linux (static, any distribution), macOS and Windows,
 each for Intel/AMD and ARM: *Actions → Rust CI → Run workflow* with a tag such as
-`rust-v2.0.0-alpha.3`.
+`rust-v2.0.0`.
 
 ## License
 

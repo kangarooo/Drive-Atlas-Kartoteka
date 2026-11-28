@@ -111,10 +111,12 @@ jobs:
         run: |
           cd dist && sha256sum * > SHA256SUMS && cd ..
           ver="${TAG#rust-v}"
-          title="Drive Atlas $ver · Rust · terminal and app window (preview)"
+          title="Drive Atlas $ver · Rust · terminal and app window"
+          pre=""
+          case "$ver" in *-*) pre="--prerelease"; title="$title (preview)" ;; esac
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --target "$(git rev-parse HEAD)" --prerelease \
+            gh release create "$TAG" dist/* --target "$(git rev-parse HEAD)" $pre \
               --title "$title" --notes-file RELEASE_NOTES_RUST.md
           fi

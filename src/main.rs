@@ -104,6 +104,12 @@ enum Cmd {
         /// true/false: rescan automatically when plugged in
         #[arg(long)]
         auto_sync: Option<String>,
+        /// Previews to keep from the next scan on: none, cover, all, large
+        #[arg(long)]
+        thumbs: Option<String>,
+        /// Delete the previews saved so far
+        #[arg(long)]
+        delete_previews: bool,
     },
     /// Rename a drive (also updates its .drive-atlas-id marker when connected)
     Label { drive: String, label: String },
@@ -620,7 +626,22 @@ fn run() -> Result<()> {
             }
             cmd_search(&open_store()?, &words.join(" "), limit, json)
         }
-        Cmd::Info { drive, location, notes, role, auto_sync } => cmd_info(&open_store()?, &drive, location, notes, role, auto_sync),
+        Cmd::Info { drive, location, notes, role, auto_sync, thumbs, delete_previews } => {
+            let st = open_store()?;
+            if thumbs.is_some() || delete_previews {
+                let d = st.find_drive(&drive)?;
+                if let Some(t) = &thumbs {
+                    if scan::ThumbMode::parse(t).is_none() {
+                        bail!("--thumbs: none, cover, all or large");
+                    }
+                    st.update_drive(&d.id, |dd| dd.thumb_mode = t.clone())?;
+                }
+                if delete_previews {
+                    atlas::web::delete_previews(&st, &d.id)?;
+                }
+            }
+            cmd_info(&st, &drive, location, notes, role, auto_sync)
+        }
         Cmd::Label { drive, label } => cmd_label(&open_store()?, &drive, &label),
         Cmd::Forget { drive, yes } => {
             let st = open_store()?;
@@ -854,11 +875,13 @@ fn cmd_watch(st: &Store, sync: bool) -> Result<()> {
                         println!("           {} health: {}", cli::health::level_icon(&r.level), r.summary);
                     }
                 }
-                if sync {
-                    for (d, v) in &here {
-                        if !d.no_auto_sync && d.role != "system" && d.folder.is_empty() {
-                            let _ = do_scan(st, d, &v.mount_point, &d.scan_root, ScanOpts::default());
+                for (d, v) in &here {
+                    if sync && (d.scan_unfinished || (!d.no_auto_sync && d.role != "system" && d.folder.is_empty())) {
+                        if let Err(e) = do_scan(st, d, &v.mount_point, &d.scan_root, ScanOpts::default()) {
+                            println!("           ⚠ {e}");
                         }
+                    } else if d.scan_unfinished {
+                        println!("           its last scan was interrupted – continue it with: drive-atlas scan {:?}", d.label);
                     }
                 }
             } else {
@@ -984,9 +1007,10 @@ fn cmd_add(st: &Store, path: &str, label: &str, no_marker: bool, no_scan: bool, 
 fn do_scan(st: &Store, d: &Drive, mount: &str, sub: &str, o: ScanOpts) -> Result<()> {
     println!("Scanning {} at {} …", d.label, mount);
     let tty = std::io::stderr().is_terminal();
-    let mut progress = |files: u64, bytes: u64, p: &str| {
+    let width = crossterm::terminal::size().map(|(w, _)| w as usize).unwrap_or(100);
+    let mut progress = |p: &scan::Progress| {
         if tty {
-            eprint!("\r\x1b[K  {} files, {}  {}", format::int(files as i64), format::usize_fmt(bytes), fit(p, 60));
+            eprint!("\r\x1b[K  {}", fit(&p.line(), width.saturating_sub(3)));
         }
     };
     let res = scan::scan_drive(
@@ -1002,10 +1026,11 @@ fn do_scan(st: &Store, d: &Drive, mount: &str, sub: &str, o: ScanOpts) -> Result
             thumb_size: 0,
             progress: Some(&mut progress),
         },
-    )?;
+    );
     if tty {
         eprint!("\r\x1b[K");
     }
+    let res = res?;
     println!(
         "✔ {}: {} files, {} folders, {}, {} previews in {:.1}s",
         d.label,
@@ -1015,6 +1040,9 @@ fn do_scan(st: &Store, d: &Drive, mount: &str, sub: &str, o: ScanOpts) -> Result
         format::int(res.thumbs as i64),
         res.duration.as_secs_f64()
     );
+    if res.unfinished {
+        println!("⏸ {} was disconnected while previews were made: the file list is complete, the previews continue the next time it is connected", d.label);
+    }
     fire_hooks(
         st,
         "scan-done",
@@ -1224,6 +1252,9 @@ fn cmd_info(
     kv("Capacity", &format::usize_fmt(d.capacity));
     kv("FS", &d.fs_type);
     kv("Scanned", &format::ago(d.last_scan.0));
+    if d.scan_unfinished {
+        kv("", "the last scan was interrupted: it continues the next time the drive is connected (or run drive-atlas scan)");
+    }
     if !d.folder.is_empty() {
         kv("Folder", &format!("{} (on {})", d.folder, d.host));
     } else {

@@ -53,6 +53,17 @@ pub struct ScanState {
     #[serde(skip_serializing_if = "String::is_empty")]
     error: String,
     auto: bool,
+    /// The file being read now.
+    path: String,
+    /// Done so far, when it can be told (null: unknown).
+    percent: Option<u8>,
+    #[serde(rename = "filesPerSec")]
+    files_per_sec: f64,
+    #[serde(rename = "mbPerSec")]
+    mb_per_sec: f64,
+    /// Bytes the scan reads in all, about.
+    estimate: Option<u64>,
+    seconds: f64,
 }
 
 #[derive(Default, Clone, Copy, Serialize)]
@@ -100,6 +111,8 @@ struct State {
     checking: HashSet<String>,
     connected: HashMap<String, GoTime>,
     speed: HashMap<String, SpeedRun>,
+    /// Drives whose speed has been measured (from their health history).
+    speed_known: HashMap<String, bool>,
 }
 
 pub struct Server {
@@ -140,6 +153,7 @@ impl Server {
             checking: HashSet::new(),
             connected: HashMap::new(),
             speed: HashMap::new(),
+            speed_known: HashMap::new(),
         };
         Arc::new(Server { store, token: new_token(), opt, host, st: Mutex::new(st) })
     }
@@ -343,7 +357,7 @@ impl Server {
             for d in self.store.drives() {
                 let on = online.get(&d.id).is_some_and(|v| !v.mount_point.is_empty());
                 let old = d.last_scan.0.is_some_and(|t| chrono::Local::now().signed_duration_since(t) > chrono::Duration::hours(6));
-                if on && old {
+                if on && (old || d.scan_unfinished) {
                     self.enqueue_locked(&mut st, &d.id);
                 }
             }
@@ -354,7 +368,11 @@ impl Server {
 
     fn enqueue_locked(&self, st: &mut State, id: &str) {
         let Some(d) = self.store.drive(id) else { return };
-        if d.no_auto_sync || d.last_scan.is_zero() || d.role == "system" || !d.folder.is_empty() || st.queue.iter().any(|q| q == id) {
+        if st.queue.iter().any(|q| q == id) {
+            return;
+        }
+        // An interrupted scan always continues; otherwise only drives that sync by themselves.
+        if !d.scan_unfinished && (d.no_auto_sync || d.last_scan.is_zero() || d.role == "system" || !d.folder.is_empty()) {
             return;
         }
         st.queue.push(id.into());
@@ -504,7 +522,11 @@ impl Server {
             j["thumbMode"] = d.thumb_mode.clone().into();
             j["autoSync"] = (!d.no_auto_sync).into();
             j["favorites"] = fav.get(&d.id).copied().unwrap_or(0).into();
+            j["scanUnfinished"] = d.scan_unfinished.into();
             let mut st = self.lock();
+            if d.folder.is_empty() {
+                j["hasSpeed"] = self.has_speed_locked(&mut st, &d.id).into();
+            }
             let latest = self.latest_health_locked(&mut st, &d.id);
             let checking = st.checking.contains(&d.id);
             if latest.is_some() || checking {
@@ -806,6 +828,11 @@ impl Server {
     }
 
     fn start_scan(self: &Arc<Self>, d: &Drive, vol: &Volume, thumbs: Option<scan::ThumbMode>) -> Result<()> {
+        self.start_scan_with(d, vol, thumbs, false)
+    }
+
+    /// Scans a drive in the background; `speed_first` measures its speed before (a new drive).
+    fn start_scan_with(self: &Arc<Self>, d: &Drive, vol: &Volume, thumbs: Option<scan::ThumbMode>, speed_first: bool) -> Result<()> {
         {
             let mut st = self.lock();
             if let Some(s) = st.scanning.as_ref().filter(|s| !s.done) {
@@ -813,13 +840,27 @@ impl Server {
             }
             st.scanning = Some(ScanState { drive_id: d.id.clone(), label: d.label.clone(), phase: "walk".into(), ..Default::default() });
         }
-        let (me, d, mount) = (self.clone(), d.clone(), vol.mount_point.clone());
+        let (me, d, mount, free) = (self.clone(), d.clone(), vol.mount_point.clone(), vol.free);
         std::thread::spawn(move || {
+            if speed_first {
+                me.speed_before_scan(&d, &mount, free);
+            }
             let me2 = me.clone();
-            let mut progress = move |files: u64, bytes: u64, _p: &str| {
+            let mut progress = move |p: &scan::Progress| {
                 if let Some(s) = me2.lock().scanning.as_mut() {
-                    s.files = files as i64;
-                    s.bytes = bytes as i64;
+                    let (fps, mbs) = p.speed();
+                    s.phase = p.phase.into();
+                    s.files = p.files as i64;
+                    s.bytes = p.bytes as i64;
+                    s.thumbs = p.thumbs as i64;
+                    s.total = p.thumbs_total as i64;
+                    s.path = p.path.clone();
+                    s.percent = p.percent();
+                    s.estimate = p.estimate;
+                    s.seconds = p.elapsed.as_secs_f64();
+                    if p.phase == "walk" {
+                        (s.files_per_sec, s.mb_per_sec) = (fps, mbs);
+                    }
                 }
             };
             let opt = scan::Options { thumbs, progress: Some(&mut progress), ..Default::default() };
@@ -842,6 +883,9 @@ impl Server {
                             if r.errors > 0 {
                                 s.message += &format!(" ({} could not be read)", r.errors);
                             }
+                            if r.unfinished {
+                                s.message += " – disconnected while previews were made: they continue next time";
+                            }
                             if s.auto {
                                 s.message = format!("Synced {}", s.message);
                             }
@@ -858,6 +902,64 @@ impl Server {
             me.start_queued();
         });
         Ok(())
+    }
+
+    /// The speed test of a new drive, shown as the first step of its scan.
+    fn speed_before_scan(self: &Arc<Self>, d: &Drive, mount: &str, free: u64) {
+        const SIZE_MB: u64 = 256;
+        {
+            let mut st = self.lock();
+            if let Some(s) = st.scanning.as_mut() {
+                s.phase = "speed".into();
+            }
+            st.speed.insert(
+                d.id.clone(),
+                SpeedRun { size_mb: SIZE_MB, running: true, phase: "write".into(), started: GoTime::now(), ..Default::default() },
+            );
+        }
+        let me = self.clone();
+        let id = d.id.clone();
+        let mut progress = move |phase: &str, done: f64| {
+            let mut st = me.lock();
+            if let Some(s) = st.scanning.as_mut() {
+                s.path = phase.into();
+                s.percent = Some((done * 100.0).clamp(0.0, 99.0) as u8);
+            }
+            if let Some(r) = st.speed.get_mut(&id) {
+                r.phase = phase.into();
+                r.done = done;
+            }
+        };
+        let res = diskcheck::speed_test(Path::new(mount), free, SIZE_MB, &mut progress);
+        if let Ok(sp) = &res {
+            let rec = diskcheck::Record { event: "speed".into(), mount: mount.into(), speed: Some(sp.clone()), ..Default::default() };
+            let _ = diskcheck::append(&self.store, &d.id, rec);
+        }
+        let mut st = self.lock();
+        st.speed_known.insert(d.id.clone(), res.is_ok());
+        if let Some(run) = st.speed.get_mut(&d.id) {
+            run.running = false;
+            match res {
+                Err(e) => run.error = e.to_string(),
+                Ok(sp) => {
+                    run.verdict = Some(diskcheck::judge(&sp));
+                    run.result = Some(sp);
+                }
+            }
+        }
+        if let Some(s) = st.scanning.as_mut() {
+            (s.phase, s.path, s.percent) = ("walk".into(), String::new(), None);
+        }
+    }
+
+    /// Whether a drive's speed has ever been measured.
+    fn has_speed_locked(&self, st: &mut State, id: &str) -> bool {
+        if let Some(k) = st.speed_known.get(id) {
+            return *k;
+        }
+        let k = diskcheck::history(&self.store, id).unwrap_or_default().iter().any(|r| r.speed.is_some());
+        st.speed_known.insert(id.into(), k);
+        k
     }
 
     fn scan(self: &Arc<Self>, r: &Request) -> Response {
@@ -891,6 +993,8 @@ impl Server {
             no_marker: bool,
             thumbs: String,
             folder: String,
+            /// Measure the drive's speed before scanning it.
+            speed_test: bool,
         }
         let req: Req = match r.json() {
             Ok(x) => x,
@@ -915,7 +1019,7 @@ impl Server {
         }
         self.refresh(true);
         let d = self.store.drive(&d.id).unwrap_or(d);
-        if let Err(e) = self.start_scan(&d, &vol, tm) {
+        if let Err(e) = self.start_scan_with(&d, &vol, tm, req.speed_test) {
             warn = format!("{warn} {e}").trim().to_string();
         }
         Response::json(&serde_json::json!({"id": d.id, "warning": warn}))
@@ -951,13 +1055,31 @@ impl Server {
             notes: Option<String>,
             role: Option<String>,
             auto_sync: Option<bool>,
+            /// Which previews to keep: none, cover, all, large (used by the next scan).
+            thumb_mode: Option<String>,
+            /// Delete the previews saved so far.
+            delete_previews: bool,
         }
         let req: Req = match r.json() {
             Ok(x) => x,
             Err(e) => return e,
         };
         let Some(d) = self.store.drive(&req.d) else { return Response::fail(404, "unknown drive") };
+        if let Some(tm) = req.thumb_mode.as_deref() {
+            if scan::ThumbMode::parse(tm).is_none() {
+                return Response::fail(400, "previews: none, cover, all or large");
+            }
+        }
+        if req.delete_previews {
+            if let Err(e) = delete_previews(&self.store, &d.id) {
+                return Response::fail(500, &e.to_string());
+            }
+            self.invalidate(&d.id);
+        }
         let res = self.store.update_drive(&d.id, |dd| {
+            if let Some(tm) = &req.thumb_mode {
+                dd.thumb_mode = tm.clone();
+            }
             if let Some(l) = req.label.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
                 dd.label = l.into();
             }
@@ -1126,6 +1248,24 @@ fn older_than(t: Option<chrono::DateTime<chrono::FixedOffset>>, hours: i64) -> b
         None => true,
         Some(t) => chrono::Local::now().signed_duration_since(t) > chrono::Duration::hours(hours),
     }
+}
+
+/// Removes a drive's saved previews and covers from the catalog.
+pub fn delete_previews(store: &Store, id: &str) -> Result<()> {
+    let dir = store.home.join("thumbs").join(id);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    let es: Vec<Entry> = store
+        .entries(id)?
+        .iter()
+        .cloned()
+        .map(|mut e| {
+            e.thumb = false;
+            e
+        })
+        .collect();
+    store.save_entries(id, es)
 }
 
 pub(crate) fn ok() -> Response {

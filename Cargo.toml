@@ -1,6 +1,6 @@
 [package]
 name = "drive-atlas"
-version = "2.0.0-alpha.3"
+version = "2.0.0"
 edition = "2021"
 rust-version = "1.80"
 description = "A card index for all your drives: browse and search them even when they are unplugged"
@@ -52,7 +52,7 @@ sha1 = "0.10"
 sha2 = "0.10"
 tao = { version = "0.38", optional = true }
 tar = "0.4"
-wry = { version = "0.58", optional = true }
+wry = { version = "0.58", optional = true, features = ["linux-body"] }
 zip = { version = "4", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]

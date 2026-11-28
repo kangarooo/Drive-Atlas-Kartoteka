@@ -483,7 +483,11 @@ impl Server {
                 };
                 let _ = diskcheck::append(&me.store, &id, rec);
             }
-            if let Some(run) = me.lock().speed.get_mut(&id) {
+            let mut st = me.lock();
+            if res.is_ok() {
+                st.speed_known.insert(id.clone(), true);
+            }
+            if let Some(run) = st.speed.get_mut(&id) {
                 run.running = false;
                 match res {
                     Err(e) => run.error = e.to_string(),

@@ -156,6 +156,8 @@ dialog::backdrop { background: rgba(10,14,22,.35); }
 dialog h3 { margin: 0 0 4px; }
 .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
 .check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 13px; }
+.check input[type=checkbox] { width: auto; flex: none; margin-top: 2px; }
+.dcard label.check { margin-top: 6px; cursor: pointer; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 12px; }
 .chip { font-size: 12px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
 .chip.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
@@ -265,23 +267,30 @@ dialog.wide { width: min(1000px, 96vw); }
 </dialog>
 <dialog id="dlgAdd">
   <form method="dialog" class="form" id="formAdd">
-    <h3>Add drive</h3>
+    <h3 id="addTitle">Add drive</h3>
     <div class="hint" id="addInfo"></div>
     <div id="addFolderRow"><label>Folder on this computer (your home folder or a folder inside it)</label><input type="text" id="addFolder" placeholder="~/Pictures"></div>
     <label>Label</label><input type="text" id="addLabel" required>
     <label>Where is it kept? (optional)</label><input type="text" id="addLoc" placeholder="e.g. shelf B, office drawer">
-    <label>Previews</label>
+    <div class="check"><input type="checkbox" id="addSave" checked><span>Save previews – see photos while the drive is unplugged (you can turn this off or on later in Details)</span></div>
     <select id="addThumbs">
       <option value="cover">One cover picture per folder (small catalog)</option>
       <option value="all">A small preview for every photo (~15 KB each)</option>
       <option value="large">Large previews for every photo – view photos properly while unplugged (~100 KB each)</option>
-      <option value="none">No previews</option>
     </select>
+    <div class="check" id="addSpeedRow"><input type="checkbox" id="addSpeed" checked><span>Test its speed first – writes a 256 MB test file and deletes it; you see how fast the drive reads and writes, and later whether it slows down</span></div>
     <div class="check"><input type="checkbox" id="addNoMarker"><span>Don't write the small hidden <code>.drive-atlas-id</code> file on this drive (camera cards, client drives). It is then recognised by its fingerprint.</span></div>
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok" id="addOk">Add and scan</button></div>
   </form>
 </dialog>
 
+<dialog id="dlgAsk">
+  <form method="dialog" class="form">
+    <h3 id="askTitle"></h3>
+    <div class="hint" id="askText" style="white-space:pre-line"></div>
+    <div class="row" id="askBtns"></div>
+  </form>
+</dialog>
 <dialog id="dlgHealth" class="wide"><div id="healthBox"></div>
   <form method="dialog"><div class="row"><button value="close">Close</button></div></form>
 </dialog>
@@ -292,8 +301,8 @@ dialog.wide { width: min(1000px, 96vw); }
     <label>Where is it kept?</label><input type="text" id="edLoc">
     <label>Role</label>
     <select id="edRole"><option value="">–</option><option value="working">working</option><option value="archive">archive</option><option value="backup">backup (copies here are on purpose)</option><option value="system">system</option></select>
-    <label>Previews kept in the catalog</label>
-    <select id="edThumbs"><option value="cover">One cover per folder</option><option value="all">Small preview for every photo</option><option value="large">Large previews for every photo</option><option value="none">None</option></select>
+    <div class="check"><input type="checkbox" id="edSave"><span>Save previews – see photos while the drive is unplugged</span></div>
+    <select id="edThumbs"><option value="cover">One cover per folder</option><option value="all">Small preview for every photo</option><option value="large">Large previews for every photo</option></select>
     <div class="check"><input type="checkbox" id="edAuto"><span>Update the catalog automatically whenever this drive is plugged in</span></div>
     <label>Notes</label><textarea id="edNotes" rows="3"></textarea>
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok" id="edOk">Save</button></div>
@@ -384,6 +393,52 @@ try { S.view = localStorage.getItem("drive-atlas.view") || "grid"; } catch (_) {
 const driveById = id => S.drives.find(d => d.id === id);
 const where = d => d.scanRoot ? (d.mount.replace(/[\\/]$/, "") + "/" + d.scanRoot) : d.mount;
 
+// A question with buttons; resolves to the value of the button pressed ("" when closed).
+let askBusy = false;
+function ask(title, text, buttons) {
+  return new Promise(res => {
+    const dlg = $("#dlgAsk");
+    $("#askTitle").textContent = title; $("#askText").textContent = text;
+    $("#askBtns").replaceChildren(...buttons.map(([v, label, primary]) => el("button", { value: v, class: primary ? "primary" : "" }, label)));
+    askBusy = true;
+    dlg.onclose = () => { askBusy = false; res(dlg.returnValue); };
+    dlg.returnValue = ""; dlg.showModal();
+  });
+}
+const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem("drive-atlas." + k); localStorage.setItem("drive-atlas." + k, v); } catch (_) { return null; } };
+const anyDialogOpen = () => askBusy || [...document.querySelectorAll("dialog")].some(d => d.open);
+
+// A drive plugged in for the first time: offer to add it, name it and test its speed.
+function offerNewDrives() {
+  if (anyDialogOpen()) return;
+  for (const v of S.volumes) {
+    if (v.home || v.folder) continue;
+    const key = "newdrive." + v.mount + "|" + v.label + "|" + v.capacity;
+    if (remember(key)) continue;
+    remember(key, "asked");
+    addDialog(v, true);
+    return;
+  }
+}
+// A catalogued drive whose speed was never measured: ask once.
+async function offerSpeedTests() {
+  if (anyDialogOpen()) return;
+  for (const d of S.drives) {
+    if (!d.online || d.folder || d.role === "system" || d.hasSpeed !== false) continue;
+    if (S.scanning && !S.scanning.done && S.scanning.driveId === d.id) continue;
+    if (remember("speedask." + d.id)) continue;
+    remember("speedask." + d.id, "asked");
+    const a = await ask("Test the speed of " + d.label + "?",
+      "Its speed hasn't been measured yet. The test writes a 256 MB file, reads it back and deletes it (about half a minute).\nYou won't be asked again for this drive – test any time from Health.",
+      [["no", "Not now"], ["yes", "Test speed", true]]);
+    if (a === "yes") {
+      try { await api("/api/drive/speedtest", { d: d.id, sizeMB: 256 }); toast("Testing the speed of " + d.label + "…"); healthDialog(d); }
+      catch (e) { toast("⚠ " + e.message); }
+    }
+    return;
+  }
+}
+
 async function loadDrives() {
   const r = await api("/api/drives");
   const before = new Set(S.drives.filter(d => d.online).map(d => d.id));
@@ -402,27 +457,57 @@ async function loadDrives() {
   if (r.scanning && !r.scanning.done && r.scanning.auto && (!was || was.driveId !== r.scanning.driveId || was.done)) toast("🔄 Syncing " + r.scanning.label + " – it was plugged in");
   renderScan();
   if (was && !was.done && r.scanning && r.scanning.done) {
-    toast(r.scanning.message);
+    toast(r.scanning.message); setStatus(r.scanning.message); renderPreview();
     if (S.drive === r.scanning.driveId && S.mode === "browse" && !S.hits) await openDir(S.drive, S.dir, true);
     if (S.mode === "drives") renderMain();
   }
   renderSide();
   if (S.drive && driveById(S.drive) && driveById(S.drive).online !== S.online && !S.hits) openDir(S.drive, S.dir, true);
+  if (S.mode === "drives" && r.scanning && !r.scanning.done) renderMain();
+  offerNewDrives();
+  offerSpeedTests();
 }
 
 function renderScan() {
   const sc = S.scanning, p = $("#prog");
   p.replaceChildren();
   if (sc && !sc.done) {
-    const pct = sc.phase === "thumbs" && sc.total ? Math.round(100 * sc.thumbs / sc.total) : null;
+    const pct = sc.percent === null || sc.percent === undefined ? null : sc.percent;
     const bar = el("span", { class: "progress" + (pct === null ? " indet" : "") }, el("i"));
     if (pct !== null) bar.firstChild.style.width = pct + "%";
     p.append(bar);
-    const verb = sc.auto ? "Syncing" : "Scanning";
     const q = S.queued ? ` · ${S.queued} more waiting` : "";
-    setStatus(sc.phase === "thumbs" ? `${verb} ${sc.label} – previews ${sc.thumbs}/${sc.total}${q}` :
-      `${verb} ${sc.label} – ${int(sc.files)} files, ${size(sc.bytes)}${q}`);
+    setStatus(scanText(sc) + q);
   }
+}
+// "Scanning Work – 45% · Photos/2024 · 12 345 files, 3.2 GB · 850 files/s, 95 MB/s"
+function scanText(sc) {
+  const verb = sc.auto ? "Syncing" : "Scanning";
+  const pct = sc.percent === null || sc.percent === undefined ? "" : sc.percent + "% · ";
+  if (sc.phase === "speed") return `Testing the speed of ${sc.label} – ${{ write: "writing", read: "reading", random: "reading here and there" }[sc.path] || "writing"} ${pct.replace(" · ", "")}`;
+  if (sc.phase === "thumbs") return `${verb} ${sc.label} – ${pct}previews ${int(sc.thumbs)}/${int(sc.total)}`;
+  const dir = sc.path ? (sc.path.includes("/") ? sc.path.slice(0, sc.path.lastIndexOf("/")) : "/") : "";
+  const speed = sc.seconds > 1 ? ` · ${int(Math.round(sc.filesPerSec))} files/s, ${Math.round(sc.mbPerSec)} MB/s` : "";
+  return `${verb} ${sc.label} – ${pct}${dir ? dir + " · " : ""}${int(sc.files)} files, ${size(sc.bytes)}${speed}`;
+}
+async function setPreviews(d, on) {
+  try {
+    if (!on) {
+      const a = await ask("Stop saving previews of " + d.label + "?",
+        "New scans won't make previews. The previews saved so far can stay (you still see them while the drive is unplugged) or be deleted to save space.",
+        [["", "Cancel"], ["delete", "Delete them"], ["keep", "Keep the saved ones", true]]);
+      if (!a) { renderMain(); return; }
+      if (d.thumbMode && d.thumbMode !== "none") remember("thumbmode." + d.id, d.thumbMode);
+      await api("/api/drive", { d: d.id, thumbMode: "none", deletePreviews: a === "delete" });
+      toast(a === "delete" ? "Previews of " + d.label + " deleted" : "No new previews for " + d.label);
+    } else {
+      const tm = remember("thumbmode." + d.id) || "cover";
+      await api("/api/drive", { d: d.id, thumbMode: tm });
+      if (d.online) { await api("/api/scan", { d: d.id, thumbs: tm }); toast("Making previews of " + d.label + "…"); }
+      else toast("Previews of " + d.label + " are made the next time it is connected");
+    }
+    await loadDrives(); renderMain(); renderPreview();
+  } catch (e) { toast("⚠ " + e.message); }
 }
 
 // ---------- sidebar ----------
@@ -776,7 +861,13 @@ function renderOverview() {
       el("div", { class: "l" }, `${int(d.fileCount)} files · ${size(d.totalBytes)} catalogued`),
       used !== null ? el("div", {}, el("div", { class: "capbar" + (used > 0.92 ? " full" : "") }, el("i", { style: "width:" + Math.round(used * 100) + "%" })),
         el("div", { class: "l", style: "margin-top:4px" }, `${size(d.free)} free of ${size(d.capacity)}${d.online ? "" : " (when last seen)"}`)) : null,
-      el("div", { class: "l" }, sc ? "🔄 Syncing now…" : "Last sync " + ago(d.lastScan) + (d.autoSync ? " · syncs when plugged in" : " · manual sync")),
+      sc ? el("div", {}, el("div", { class: "capbar" }, el("i", { style: "width:" + (S.scanning.percent || 0) + "%" })),
+          el("div", { class: "l", style: "margin-top:4px" }, "🔄 " + scanText(S.scanning).replace(/^\S+ \S+ – /, "")))
+        : el("div", { class: "l" }, "Last sync " + ago(d.lastScan) + (d.autoSync ? " · syncs when plugged in" : " · manual sync")),
+      d.scanUnfinished && !sc ? el("div", { class: "l lv-warn" }, d.online ? "⏸ The last scan was interrupted – " : "⏸ Scan interrupted – it continues when the drive is connected",
+        d.online ? el("a", { href: "#", onclick: ev => { ev.preventDefault(); rescan(d); } }, "continue it") : "") : null,
+      el("label", { class: "l check", style: "margin-top:6px", title: "Previews let you see photos while the drive is unplugged" },
+        el("input", { type: "checkbox", checked: d.thumbMode !== "none", onchange: ev => setPreviews(d, ev.target.checked) }), el("span", {}, "Save previews")),
       d.folder ? null : healthLine(d),
       el("div", { class: "btns" },
         el("button", { class: "primary", onclick: () => { S.mode = "browse"; setTab(); clearSearch(); openDir(d.id, ""); } }, "Browse"),
@@ -820,8 +911,13 @@ async function rescan(d) {
   try { await api("/api/scan", { d: d.id }); toast("Scanning " + d.label + "…"); loadDrives(); }
   catch (e) { toast("⚠ " + e.message); }
 }
-function addDialog(v) {
+function addDialog(v, isNew) {
   const own = v.home || v.folder;
+  $("#addTitle").textContent = isNew ? "New drive connected" : "Add drive";
+  $("#addSpeedRow").style.display = own ? "none" : "";
+  $("#addSpeed").checked = !own;
+  $("#addSave").checked = true; $("#addThumbs").style.display = "";
+  $("#addSave").onchange = () => { $("#addThumbs").style.display = $("#addSave").checked ? "" : "none"; };
   $("#addInfo").textContent = v.folder ? "Only this folder is scanned. Nothing is written to this computer's disk." :
     v.home ? `Only your home folder (${v.fsType}) is scanned – not the system. Nothing is written to this disk.` :
     `${v.mount} · ${size(v.capacity)} · ${v.fsType}`;
@@ -834,9 +930,10 @@ function addDialog(v) {
   dlg.onclose = async () => {
     if (dlg.returnValue !== "ok") return;
     try {
+      const speed = !own && $("#addSpeed").checked;
       const r = await api("/api/add", { mount: v.mount || "", folder: v.folder ? $("#addFolder").value : "", label: $("#addLabel").value, location: $("#addLoc").value,
-        thumbs: $("#addThumbs").value, noMarker: $("#addNoMarker").checked });
-      if (r.warning) toast("⚠ " + r.warning); else toast("Added – scanning now");
+        thumbs: $("#addSave").checked ? $("#addThumbs").value : "none", noMarker: $("#addNoMarker").checked, speedTest: speed });
+      if (r.warning) toast("⚠ " + r.warning); else toast(speed ? "Added – testing its speed, then listing its files" : "Added – scanning now");
       await loadDrives(); openDir(r.id, "");
     } catch (e) { toast("⚠ " + e.message); }
   };
@@ -927,7 +1024,12 @@ async function drawHealth() {
 }
 function drawHealthBusy(text) { const b = $("#healthBox .btns button.primary"); if (b) { b.disabled = true; b.textContent = text; } }
 function editDialog(d) {
-  $("#edThumbs").value = d.thumbMode || "cover"; $("#edAuto").checked = d.autoSync;
+  const was = d.thumbMode || "cover";
+  $("#edSave").checked = was !== "none";
+  $("#edThumbs").value = was === "none" ? (remember("thumbmode." + d.id) || "cover") : was;
+  $("#edThumbs").style.display = $("#edSave").checked ? "" : "none";
+  $("#edSave").onchange = () => { $("#edThumbs").style.display = $("#edSave").checked ? "" : "none"; };
+  $("#edAuto").checked = d.autoSync;
   $("#edLabel").value = d.label; $("#edLoc").value = d.location || ""; $("#edRole").value = d.role || ""; $("#edNotes").value = d.notes || "";
   const dlg = $("#dlgEdit");
   dlg.onclose = async () => {
@@ -935,10 +1037,13 @@ function editDialog(d) {
     try {
       await api("/api/drive", { d: d.id, label: $("#edLabel").value, location: $("#edLoc").value, role: $("#edRole").value,
         notes: $("#edNotes").value, autoSync: $("#edAuto").checked });
-      const tm = $("#edThumbs").value;
-      if (tm !== (d.thumbMode || "cover")) {
+      const tm = $("#edSave").checked ? $("#edThumbs").value : "none";
+      if (tm !== was) {
+        if (tm === "none") { remember("thumbmode." + d.id, was); dlg.onclose = null; await setPreviews(d, false); return; }
+        remember("thumbmode." + d.id, tm);
+        await api("/api/drive", { d: d.id, thumbMode: tm });
         if (d.online) { await api("/api/scan", { d: d.id, thumbs: tm }); toast("Rescanning " + d.label + " to make the new previews…"); }
-        else toast("Connect " + d.label + " to change its previews – the rest is saved.");
+        else toast("Previews of " + d.label + " are made the next time it is connected.");
       }
       await loadDrives(); renderMain(); renderPreview();
     } catch (e) { toast("⚠ " + e.message); }
