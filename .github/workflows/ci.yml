@@ -149,7 +149,13 @@ jobs:
           go mod tidy
           ld="-s -w -X main.Version=$VERSION"
           out="drive-atlas-window-${{ matrix.goos }}-${{ matrix.arch }}"
-          if [ "${{ matrix.goos }}" = windows ]; then ld="$ld -H=windowsgui"; out="$out.exe"; export CGO_ENABLED=0; else export CGO_ENABLED=1; fi
+          if [ "${{ matrix.goos }}" = windows ]; then
+            ld="$ld -H=windowsgui"; out="$out.exe"; export CGO_ENABLED=0
+            # The .exe's own icon (Explorer, taskbar) and its high-DPI manifest.
+            go run github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0 generate icons -input icon.png -windowsfilename build/icon.ico -macfilename build/icon.icns
+            go run github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0 generate syso -arch ${{ matrix.arch }} -icon build/icon.ico \
+              -manifest build/drive-atlas-window.exe.manifest -out "rsrc_windows_${{ matrix.arch }}.syso"
+          else export CGO_ENABLED=1; fi
           GOOS=${{ matrix.goos }} GOARCH=${{ matrix.arch }} go build -trimpath -ldflags "$ld" -o "../desktop-dist/$out" .
           ls -la ../desktop-dist
       - name: Vet
@@ -178,7 +184,9 @@ jobs:
           sudo apt-get install -y -qq imagemagick >/dev/null
           mkdir -p "$HOME/Pictures/Holiday 2025" && for i in 1 2 3; do convert -size 800x600 plasma: "$HOME/Pictures/Holiday 2025/IMG_000$i.jpg"; done
           go run ./cmd/drive-atlas add "$HOME/Pictures" --label "Pictures" >/dev/null 2>&1 || true
-          xvfb-run -a -s "-screen 0 1400x940x24" sh -c './desktop-dist/drive-atlas-window-linux-amd64 >/dev/null 2>&1 & sleep 9; import -window root shot.png; kill $!' || true
+          export GSK_RENDERER=cairo WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s "-screen 0 1400x940x24" sh -c './desktop-dist/drive-atlas-window-linux-amd64 >app.log 2>&1 & sleep 14; import -window root shot.png; kill $!' || true
+          tail -5 app.log || true
           convert shot.png -resize 1100x -quality 80 shot.jpg
           echo "SHOT-BEGIN"; base64 -w0 shot.jpg; echo; echo "SHOT-END"
       - name: Keep go.sum and the dependencies (for offline builds)
