@@ -4,15 +4,15 @@
 remembers every file and folder on it – with dates, sizes and photo details –
 so you can browse and search it even when it is unplugged.
 
-This branch (`drive-atlas-rust`) is a **complete rewrite in Rust**. It is
-under way: the parts below marked ✅ work today. Until it has caught up, the
-Go version stays the one to use day to day.
+This branch (`drive-atlas-rust`) is a **complete rewrite in Rust**. Every part of
+the Go version has been ported (the table below); it is still a preview
+(`2.0.0-alpha`), so keep the Go version at hand until it has been used for a while.
 
 | Branch | Language | Window app | Releases |
 |---|---|---|---|
 | `main` | Go | own app window (Wails), since 1.8.0 | `v1.8.0`… titled "· Go · app window (Wails)", extra tags `go-wails-v…` |
 | `drive-atlas-go-web` | Go | in the web browser (0.1.0 – 1.7.0) | titled "· Go · browser window", extra tags `go-web-v…` |
-| **`drive-atlas-rust`** | **Rust** | coming (Tauri) | **`rust-v2.0.0-alpha.1`…** titled "· Rust · …", marked as pre-releases |
+| **`drive-atlas-rust`** | **Rust** | own app window (wry: WebView2 / WKWebView / WebKitGTK) | **`rust-v2.0.0-alpha.1`…** titled "· Rust · …", marked as pre-releases |
 
 ## Same catalog as the Go version
 
@@ -46,10 +46,12 @@ the Go version reads the Rust-written catalog.
 | Ratings and labels in XMP sidecars (`rate`, `cull`), Lightroom catalogs (`lightroom`), folder stores | ✅ |
 | `export` (presets, watermark, GPS removed), `publish wordpress` / `publish rclone` | ✅ |
 | Plugins and hooks, QR drive labels (`qr-label`), photo words (`understand`, `--ai` with Ollama), `words`, `index-desktop` | ✅ |
-| Drive health (SMART, speed test, history), watch | next |
-| Offload, backups, before-reinstall (apps, app data, `/etc`), vault, disk images | planned |
-| Terminal UI (ratatui) | planned |
-| Window app (reusing the same screens: `ui/index.html`) | planned |
+| Drive health (`health`, `health check/speed/history`: SMART, file system, write test, speed test, history), `watch` | ✅ |
+| Card offload to two drives (`offload`), one-drive-only folders (`backups`) | ✅ |
+| Before reinstalling (`reinstall check/backup/apps/restore`): app data, installed programs, `/etc`; backups as folder, tar, tar.gz, tar.zst, tar.bz2 or encrypted – **interchangeable with the Go version both ways**; `backup ls/show` | ✅ |
+| Disk images (`image mount/unmount/unpack/homes/import`) | ✅ |
+| Terminal UI (`ui`, ratatui): sidebar, two panels with copy/move/compare/undo, search, preview with pictures | ✅ |
+| Window app (`gui`, `drive-atlas-window`): the same screens (`ui/index.html`) and the same 57 API routes as Go | ✅ |
 
 ## Commands
 
@@ -63,19 +65,32 @@ drive-atlas info <drive> [--location "shelf B"] [--notes …] [--role backup] [-
 drive-atlas label <drive> <new label>
 drive-atlas forget <drive>
 drive-atlas fav [add|rm <drive>:<path>]
+drive-atlas health [check|speed|history <drive>]
+drive-atlas offload <card> --to <drive>:<folder> --to <drive>:<folder>
+drive-atlas reinstall check|backup|apps|restore …
+drive-atlas ui                        the terminal browser
+drive-atlas gui [--browser]           the window app
 drive-atlas version
 ```
+
+`drive-atlas --help` lists every command (dupes, similar, versions, diff, plans, apply,
+undo, rate, cull, export, publish, image, watch, …).
 
 ## Building
 
 ```
-cargo build --release      # target/release/drive-atlas (about 1.7 MB)
+cargo build --release                                      # target/release/drive-atlas
+cargo build --release --features window --bin drive-atlas-window   # the window app
 cargo test
 ```
 
+The window app needs a web view: WebView2 on Windows (built in), WKWebView on macOS,
+and on Linux `libwebkit2gtk-4.1` (to build: `libwebkit2gtk-4.1-dev libgtk-3-dev`).
+Without it, `drive-atlas gui` opens the same screens in the browser.
+
 Releases are built by GitHub for Linux (static, any distribution), macOS and Windows,
 each for Intel/AMD and ARM: *Actions → Rust CI → Run workflow* with a tag such as
-`rust-v2.0.0-alpha.1`.
+`rust-v2.0.0-alpha.3`.
 
 ## License
 
