@@ -74,6 +74,18 @@ if command -v dpkg-deb >/dev/null 2>&1; then
     recommends=""
     if [ -f "desktop-dist/drive-atlas-window-linux-$arch" ]; then
       install -m 755 "desktop-dist/drive-atlas-window-linux-$arch" "$root/usr/bin/drive-atlas-window"
+      mkdir -p "$root/etc/apparmor.d"
+      install -m 644 packaging/apparmor-drive-atlas-window "$root/etc/apparmor.d/drive-atlas-window"
+      echo /etc/apparmor.d/drive-atlas-window > "$root/DEBIAN/conffiles"
+      cat > "$root/DEBIAN/postinst" <<'POST'
+#!/bin/sh
+# Load the AppArmor profile that lets the window's web view use its sandbox.
+if [ "$1" = configure ] && command -v apparmor_parser >/dev/null 2>&1 && [ -d /sys/kernel/security/apparmor ]; then
+  apparmor_parser -r -T -W /etc/apparmor.d/drive-atlas-window 2>/dev/null || true
+fi
+exit 0
+POST
+      chmod 755 "$root/DEBIAN/postinst"
       recommends="Recommends: libgtk-4-1, libwebkitgtk-6.0-4
 "
     fi
