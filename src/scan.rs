@@ -18,8 +18,6 @@ use crate::{hash, media};
 const SKIP_NAMES: &[&str] = &[
     MARKER_NAME,
     LEGACY_MARKER_NAME,
-    ".drive-atlas.json",
-    ".kartoteka.json",
     "$RECYCLE.BIN",
     "System Volume Information",
     ".Trashes",
@@ -275,6 +273,8 @@ pub fn scan_drive(store: &Store, d: &Drive, mount: &Path, sub: &str, mut opt: Op
         }
         res.thumbs = make_thumbs(store, &d.id, &root, &mut entries, &photos_by_dir, mode, thumb_size);
     }
+    // Folder store files were read above; they aren't shown as files.
+    entries.retain(|e| e.is_dir || !crate::folderstore::is_store(e.name()));
     let (count, total) = entries.iter().filter(|e| !e.is_dir).fold((0i64, 0u64), |(n, b), e| (n + 1, b + e.size as u64));
     store.save_entries(&d.id, entries)?;
     store.update_drive(&d.id, |dd| {
@@ -401,5 +401,24 @@ mod tests {
         assert_eq!(st.entries("d1").unwrap().iter().find(|e| e.path == "notes.txt").unwrap().rating, 4);
         let dd = st.drive("d1").unwrap();
         assert_eq!((dd.file_count, dd.total_bytes), (2, 22));
+    }
+
+    #[test]
+    fn folder_store_travels_with_the_folder() {
+        let cat = tempfile::tempdir().unwrap();
+        let drive = tempfile::tempdir().unwrap();
+        let st = Store::open(cat.path()).unwrap();
+        fs::create_dir_all(drive.path().join("Shoot")).unwrap();
+        fs::write(drive.path().join("Shoot/a.txt"), b"hello").unwrap();
+        let mtime = fs::metadata(drive.path().join("Shoot/a.txt")).unwrap().modified().unwrap();
+        let mt = mtime.duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let store = format!(r#"{{"tool":"Drive Atlas","version":1,"files":{{"a.txt":{{"size":5,"mtime":{mt},"rating":3}}}}}}"#);
+        fs::write(drive.path().join("Shoot").join(crate::folderstore::NAME), store).unwrap();
+        let d = Drive { id: "d1".into(), label: "Disk".into(), ..Default::default() };
+        st.put_drive(d.clone()).unwrap();
+        scan_drive(&st, &d, drive.path(), "", Options::default()).unwrap();
+        let es = st.entries("d1").unwrap();
+        assert!(es.iter().all(|e| !crate::folderstore::is_store(e.name())), "the store file isn't shown");
+        assert_eq!(es.iter().find(|e| e.path == "Shoot/a.txt").unwrap().rating, 3);
     }
 }

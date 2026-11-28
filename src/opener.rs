@@ -116,3 +116,74 @@ pub fn open_url(url: &str) -> Result<()> {
     }
     Err(last.unwrap_or_else(|| anyhow!("no browser or xdg-open found")))
 }
+
+/// Chromium-based browsers that can show a page as an app window of its own.
+fn app_browsers() -> Vec<String> {
+    let mut out = Vec::new();
+    if cfg!(windows) {
+        for base in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"].iter().filter_map(|v| std::env::var(v).ok()) {
+            for p in [
+                r"Microsoft\Edge\Application\msedge.exe",
+                r"Google\Chrome\Application\chrome.exe",
+                r"BraveSoftware\Brave-Browser\Application\brave.exe",
+                r"Chromium\Application\chrome.exe",
+            ] {
+                out.push(format!("{base}\\{p}"));
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        for app in ["Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium", "Vivaldi"] {
+            out.push(format!("/Applications/{app}.app/Contents/MacOS/{app}"));
+            if let Some(h) = dirs::home_dir() {
+                out.push(h.join("Applications").join(format!("{app}.app")).join("Contents/MacOS").join(app).to_string_lossy().into_owned());
+            }
+        }
+    } else {
+        for b in [
+            "google-chrome",
+            "google-chrome-stable",
+            "chromium",
+            "chromium-browser",
+            "brave-browser",
+            "microsoft-edge",
+            "microsoft-edge-stable",
+            "vivaldi",
+        ] {
+            out.push(b.into());
+        }
+    }
+    out
+}
+
+/// A browser that can open an app window, if any.
+pub fn find_app_browser() -> Option<String> {
+    if std::env::var("DRIVE_ATLAS_BROWSER").as_deref() == Ok("default") {
+        return None;
+    }
+    app_browsers().into_iter().find(|b| if Path::new(b).is_absolute() { Path::new(b).is_file() } else { on_path(b) })
+}
+
+/// Shows a page in a window of its own, like a desktop app (a Chromium-based
+/// browser in app mode with a separate profile); otherwise the default browser.
+pub fn open_app_window(url: &str) -> Result<()> {
+    if cfg!(target_os = "linux") && std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return open_url(url);
+    }
+    let Some(b) = find_app_browser() else { return open_url(url) };
+    let profile =
+        dirs::cache_dir().map(|d| d.join("drive-atlas").join("window")).unwrap_or_else(|| std::env::temp_dir().join("drive-atlas-window"));
+    let _ = std::fs::create_dir_all(&profile);
+    let args = vec![
+        b,
+        format!("--app={url}"),
+        format!("--user-data-dir={}", profile.display()),
+        "--window-size=1400,900".into(),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+        "--disable-features=Translate".into(),
+    ];
+    if start_and_check(&args).is_err() {
+        return open_url(url);
+    }
+    Ok(())
+}

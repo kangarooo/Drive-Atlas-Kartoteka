@@ -558,6 +558,31 @@ pub fn rclone(dir: &Path, remote: &str) -> Result<()> {
     Ok(())
 }
 
+/// Like rclone(), but collects its output (for the window app): Ok(output) or Err((error, output)).
+pub fn rclone_quiet(src: &Path, remote: &str) -> std::result::Result<String, (String, String)> {
+    let Some(bin) = rclone_path() else {
+        return Err((
+            "rclone is not installed: get it from https://rclone.org/downloads/ and run `rclone config` once to add your storage".into(),
+            String::new(),
+        ));
+    };
+    if !remote.contains(':') {
+        return Err(("the remote needs a name and a path, like \"b2:photos/2024\" (see rclone listremotes)".into(), String::new()));
+    }
+    let out = crate::hidecmd::command(&bin.to_string_lossy()).args(["copy", "--progress"]).arg(src).arg(remote).output();
+    match out {
+        Err(e) => Err((e.to_string(), String::new())),
+        Ok(o) => {
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            if o.status.success() {
+                Ok(text)
+            } else {
+                Err((format!("rclone: {}", o.status), text))
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -33,4 +33,5 @@ pub mod tidy;
 pub mod understand;
 pub mod vault;
 pub mod versions;
+pub mod web;
 pub mod xmp;

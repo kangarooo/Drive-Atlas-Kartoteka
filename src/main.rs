@@ -451,6 +451,25 @@ enum Cmd {
     Plugins,
     /// Version and catalog location
     Version,
+    /// The window app (in its own window, or the browser)
+    #[command(aliases = ["app", "window"])]
+    Gui {
+        /// Don't open a window or browser, just print the address
+        #[arg(long)]
+        no_browser: bool,
+        /// Address to listen on (keep it on 127.0.0.1)
+        #[arg(long, default_value = "127.0.0.1:0")]
+        addr: String,
+        /// Stop about a minute after the last window is closed (used by the menu entry)
+        #[arg(long)]
+        quit_when_closed: bool,
+        /// Show it in the web browser instead of the app window
+        #[arg(long)]
+        browser: bool,
+    },
+    /// Browse the catalog in the terminal
+    #[command(alias = "tui")]
+    Ui,
     #[command(external_subcommand)]
     External(Vec<String>),
 }
@@ -552,6 +571,22 @@ fn run() -> Result<()> {
         return Ok(());
     };
     match cmd {
+        Cmd::Gui { no_browser, addr, quit_when_closed, browser } => {
+            if !browser && !no_browser && addr == "127.0.0.1:0" && start_window_app() {
+                println!("Drive Atlas opened in its own window.");
+                return Ok(());
+            }
+            let st = std::sync::Arc::new(open_store()?);
+            let opt = atlas::web::Options {
+                addr,
+                open_browser: !no_browser,
+                auto_quit: quit_when_closed,
+                version: env!("CARGO_PKG_VERSION").into(),
+                ..Default::default()
+            };
+            atlas::web::run(st, opt, None)
+        }
+        Cmd::Ui => cli::tui::run(&open_store()?),
         Cmd::Version => {
             println!("drive-atlas {VERSION} (Rust)\ncatalog: {}", default_home()?.display());
             Ok(())
@@ -754,6 +789,40 @@ fn run() -> Result<()> {
         }
         Cmd::Fav { action, target, note } => cmd_fav(&open_store()?, action.as_deref(), target.as_deref(), &note),
     }
+}
+
+/// The window app (drive-atlas-window), installed next to this program or on the PATH.
+fn window_app_path() -> Option<std::path::PathBuf> {
+    let name = if cfg!(windows) { "drive-atlas-window.exe" } else { "drive-atlas-window" };
+    if let Ok(exe) = std::env::current_exe() {
+        let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
+        for p in [exe.with_file_name(name), Path::new("/usr/lib/drive-atlas").join(name)] {
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    let paths = std::env::var_os("PATH")?;
+    std::env::split_paths(&paths).map(|d| d.join(name)).find(|p| p.is_file())
+}
+
+/// Starts the window app; false when it isn't installed or can't start
+/// (no web view on this system), so the browser is used instead.
+fn start_window_app() -> bool {
+    if std::env::var_os("DRIVE_ATLAS_BROWSER").is_some() {
+        return false;
+    }
+    let Some(p) = window_app_path() else { return false };
+    let Ok(mut c) = atlas::hidecmd::command(&p.to_string_lossy()).stdin(std::process::Stdio::null()).spawn() else { return false };
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(2) {
+        if let Ok(Some(st)) = c.try_wait() {
+            // Ended at once: handed over to an open window (exit 0), or could not start.
+            return st.success();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    true
 }
 
 fn cmd_watch(st: &Store, sync: bool) -> Result<()> {
