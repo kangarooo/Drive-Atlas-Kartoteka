@@ -12,9 +12,8 @@ pub const CASE_INSENSITIVE: bool = false;
 
 /// Real (block-device backed or network) file systems worth showing.
 const REAL_FS: &[&str] = &[
-    "ext2", "ext3", "ext4", "xfs", "btrfs", "vfat", "fat", "msdos", "exfat", "ntfs", "ntfs3",
-    "fuseblk", "hfs", "hfsplus", "apfs", "f2fs", "zfs", "jfs", "reiserfs", "udf", "iso9660", "nfs",
-    "nfs4", "cifs", "smb3", "bcachefs",
+    "ext2", "ext3", "ext4", "xfs", "btrfs", "vfat", "fat", "msdos", "exfat", "ntfs", "ntfs3", "fuseblk", "hfs", "hfsplus", "apfs", "f2fs",
+    "zfs", "jfs", "reiserfs", "udf", "iso9660", "nfs", "nfs4", "cifs", "smb3", "bcachefs",
 ];
 
 /// Mount points that belong to the system, never to user drives.
@@ -56,12 +55,7 @@ pub fn list_volumes() -> Result<Vec<Volume>> {
         if left.len() < 5 || right.len() < 2 {
             continue;
         }
-        let (root, mp, fstype, source) = (
-            unescape_mount(left[3]),
-            unescape_mount(left[4]),
-            right[0],
-            unescape_mount(right[1]),
-        );
+        let (root, mp, fstype, source) = (unescape_mount(left[3]), unescape_mount(left[4]), right[0], unescape_mount(right[1]));
         if !REAL_FS.contains(&fstype) {
             continue;
         }
@@ -69,25 +63,15 @@ pub fn list_volumes() -> Result<Vec<Volume>> {
         if root != "/" && !(fstype == "btrfs" || fstype == "bcachefs" || mp == "/") {
             continue;
         }
-        if SKIP
-            .iter()
-            .any(|p| mp == *p || mp.starts_with(&format!("{p}/")))
-        {
+        if SKIP.iter().any(|p| mp == *p || mp.starts_with(&format!("{p}/"))) {
             continue;
         }
-        let dev = fs::canonicalize(&source)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or(source.clone());
+        let dev = fs::canonicalize(&source).map(|p| p.to_string_lossy().into_owned()).unwrap_or(source.clone());
         if dev.starts_with("/dev/") && !seen.insert(dev.clone()) {
             continue; // the same device mounted twice: keep the first
         }
-        let mut v = Volume {
-            mount_point: mp.clone(),
-            device: dev.clone(),
-            fs_type: fstype.into(),
-            system: mp == "/",
-            ..Default::default()
-        };
+        let mut v =
+            Volume { mount_point: mp.clone(), device: dev.clone(), fs_type: fstype.into(), system: mp == "/", ..Default::default() };
         v.uuid = by_uuid.get(&dev).cloned().unwrap_or_default();
         v.label = by_label.get(&dev).cloned().unwrap_or_default();
         v.hardware_id = hardware_id(&by_id, &dev);
@@ -148,10 +132,7 @@ fn hardware_id(by_id: &HashMap<String, String>, dev: &str) -> String {
 }
 
 fn is_removable(dev: &str) -> bool {
-    let name = Path::new(dev)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = Path::new(dev).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let Ok(real) = fs::canonicalize(Path::new("/sys/class/block").join(name)) else {
         return false;
     };
@@ -217,10 +198,7 @@ pub fn hostname() -> String {
 mod tests {
     #[test]
     fn unescape() {
-        assert_eq!(
-            super::unescape_mount(r"/media/x/My\040Drive"),
-            "/media/x/My Drive"
-        );
+        assert_eq!(super::unescape_mount(r"/media/x/My\040Drive"), "/media/x/My Drive");
         assert_eq!(super::unescape_udev(r"My\x20Drive"), "My Drive");
         assert!(!super::list_volumes().unwrap().is_empty());
     }

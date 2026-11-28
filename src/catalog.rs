@@ -46,31 +46,19 @@ pub struct Drive {
     pub color: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub role: String,
-    #[serde(
-        default,
-        rename = "volumeName",
-        skip_serializing_if = "String::is_empty"
-    )]
+    #[serde(default, rename = "volumeName", skip_serializing_if = "String::is_empty")]
     pub volume_name: String,
     #[serde(default, rename = "fsType", skip_serializing_if = "String::is_empty")]
     pub fs_type: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub uuid: String,
-    #[serde(
-        default,
-        rename = "hardwareId",
-        skip_serializing_if = "String::is_empty"
-    )]
+    #[serde(default, rename = "hardwareId", skip_serializing_if = "String::is_empty")]
     pub hardware_id: String,
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub capacity: u64,
     #[serde(default, rename = "hasMarker")]
     pub has_marker: bool,
-    #[serde(
-        default,
-        rename = "lastMount",
-        skip_serializing_if = "String::is_empty"
-    )]
+    #[serde(default, rename = "lastMount", skip_serializing_if = "String::is_empty")]
     pub last_mount: String,
     #[serde(default, rename = "lastSeen")]
     pub last_seen: GoTime,
@@ -84,11 +72,7 @@ pub struct Drive {
     pub scan_root: String,
     #[serde(default, rename = "freeBytes", skip_serializing_if = "is_zero_u64")]
     pub free_bytes: u64,
-    #[serde(
-        default,
-        rename = "thumbMode",
-        skip_serializing_if = "String::is_empty"
-    )]
+    #[serde(default, rename = "thumbMode", skip_serializing_if = "String::is_empty")]
     pub thumb_mode: String,
     #[serde(default, rename = "noAutoSync", skip_serializing_if = "is_false")]
     pub no_auto_sync: bool,
@@ -202,9 +186,7 @@ pub fn default_home() -> Result<PathBuf> {
             }
         }
     }
-    let base = dirs::config_dir()
-        .or_else(|| dirs::home_dir().map(|h| h.join(".config")))
-        .ok_or_else(|| anyhow!("no home folder"))?;
+    let base = dirs::config_dir().or_else(|| dirs::home_dir().map(|h| h.join(".config"))).ok_or_else(|| anyhow!("no home folder"))?;
     Ok(base.join("drive-atlas"))
 }
 
@@ -214,11 +196,7 @@ impl Store {
         let home = home.into();
         fs::create_dir_all(home.join("files"))?;
         fs::create_dir_all(home.join("thumbs"))?;
-        let s = Store {
-            home,
-            drives: Mutex::new(Vec::new()),
-            entries: Mutex::new(HashMap::new()),
-        };
+        let s = Store { home, drives: Mutex::new(Vec::new()), entries: Mutex::new(HashMap::new()) };
         *s.drives.lock().unwrap() = s.load_drives()?;
         Ok(s)
     }
@@ -257,12 +235,7 @@ impl Store {
     }
 
     pub fn drive(&self, id: &str) -> Option<Drive> {
-        self.drives
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|d| d.id == id)
-            .cloned()
+        self.drives.lock().unwrap().iter().find(|d| d.id == id).cloned()
     }
 
     /// Resolves what a person typed: exact ID, ID prefix (≥4 characters),
@@ -273,29 +246,15 @@ impl Store {
         if r.is_empty() {
             bail!("empty drive reference");
         }
-        if let Some(d) = ds
-            .iter()
-            .find(|d| d.id == reference || d.label.to_lowercase() == r)
-        {
+        if let Some(d) = ds.iter().find(|d| d.id == reference || d.label.to_lowercase() == r) {
             return Ok(d.clone());
         }
-        let matches: Vec<&Drive> = ds
-            .iter()
-            .filter(|d| {
-                (r.len() >= 4 && d.id.starts_with(&r)) || d.label.to_lowercase().starts_with(&r)
-            })
-            .collect();
+        let matches: Vec<&Drive> =
+            ds.iter().filter(|d| (r.len() >= 4 && d.id.starts_with(&r)) || d.label.to_lowercase().starts_with(&r)).collect();
         match matches.len() {
             1 => Ok(matches[0].clone()),
             0 => bail!("no drive matches {reference:?} (see `drive-atlas drives`)"),
-            _ => bail!(
-                "{reference:?} matches several drives: {}",
-                matches
-                    .iter()
-                    .map(|d| d.label.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+            _ => bail!("{reference:?} matches several drives: {}", matches.iter().map(|d| d.label.as_str()).collect::<Vec<_>>().join(", ")),
         }
     }
 
@@ -315,10 +274,7 @@ impl Store {
     /// Changes a stored drive and saves.
     pub fn update_drive(&self, id: &str, f: impl FnOnce(&mut Drive)) -> Result<()> {
         let mut ds = self.drives.lock().unwrap();
-        let d = ds
-            .iter_mut()
-            .find(|d| d.id == id)
-            .ok_or_else(|| anyhow!("unknown drive {id}"))?;
+        let d = ds.iter_mut().find(|d| d.id == id).ok_or_else(|| anyhow!("unknown drive {id}"))?;
         f(d);
         self.save_drives(&mut ds)
     }
@@ -358,15 +314,11 @@ impl Store {
             if line.trim().is_empty() {
                 continue;
             }
-            let e: Entry = serde_json::from_str(&line)
-                .with_context(|| format!("catalog: corrupt line {} in {}", i + 1, p.display()))?;
+            let e: Entry = serde_json::from_str(&line).with_context(|| format!("catalog: corrupt line {} in {}", i + 1, p.display()))?;
             out.push(e);
         }
         let arc = std::sync::Arc::new(out);
-        self.entries
-            .lock()
-            .unwrap()
-            .insert(id.to_string(), arc.clone());
+        self.entries.lock().unwrap().insert(id.to_string(), arc.clone());
         Ok(arc)
     }
 
@@ -382,26 +334,22 @@ impl Store {
                 serde_json::to_writer(&mut w, e)?;
                 w.write_all(b"\n")?;
             }
-            w.into_inner()
-                .map_err(|e| e.into_error())?
-                .finish()?
-                .sync_all()?;
+            w.into_inner().map_err(|e| e.into_error())?.finish()?.sync_all()?;
         }
         fs::rename(&tmp, &p)?;
-        self.entries
-            .lock()
-            .unwrap()
-            .insert(id.to_string(), std::sync::Arc::new(entries));
+        self.entries.lock().unwrap().insert(id.to_string(), std::sync::Arc::new(entries));
         Ok(())
     }
 
     /// Where the preview of a path on a drive is kept (as in the Go version).
     pub fn thumb_path(&self, drive_id: &str, rel: &str) -> PathBuf {
         let sum = sha1_8(rel.as_bytes());
-        self.home
-            .join("thumbs")
-            .join(drive_id)
-            .join(format!("{sum}.jpg"))
+        self.home.join("thumbs").join(drive_id).join(format!("{sum}.jpg"))
+    }
+
+    /// Where the cover picture of a folder is kept.
+    pub fn folder_cover_path(&self, drive_id: &str, dir: &str) -> PathBuf {
+        self.thumb_path(drive_id, &format!("folder:{dir}"))
     }
 
     fn favorites_file(&self) -> PathBuf {
@@ -412,11 +360,7 @@ impl Store {
     pub fn favorites(&self) -> Vec<Favorite> {
         let mut fs: Vec<Favorite> = fs::read(self.favorites_file())
             .ok()
-            .and_then(|b| {
-                serde_json::from_slice::<Option<Vec<Favorite>>>(&b)
-                    .ok()
-                    .flatten()
-            })
+            .and_then(|b| serde_json::from_slice::<Option<Vec<Favorite>>>(&b).ok().flatten())
             .unwrap_or_default();
         fs.sort_by_key(|f| std::cmp::Reverse(f.added));
         fs
@@ -427,12 +371,7 @@ impl Store {
         let mut fs = self.favorites();
         fs.retain(|f| !(f.drive_id == drive_id && f.path == path));
         if on {
-            fs.push(Favorite {
-                drive_id: drive_id.into(),
-                path: path.into(),
-                note: note.into(),
-                added: GoTime::now(),
-            });
+            fs.push(Favorite { drive_id: drive_id.into(), path: path.into(), note: note.into(), added: GoTime::now() });
         }
         write_atomic(&self.favorites_file(), &serde_json::to_vec_pretty(&fs)?)
     }
@@ -455,4 +394,9 @@ pub(crate) fn write_atomic(p: &Path, data: &[u8]) -> Result<()> {
 /// SHA-256 helper used by tests and hashing.
 pub fn sha256_hex(b: &[u8]) -> String {
     hex::encode(sha2::Sha256::digest(b))
+}
+
+/// A preview file exists and isn't empty.
+pub fn has_thumb(p: &Path) -> bool {
+    fs::metadata(p).is_ok_and(|m| m.len() > 0)
 }

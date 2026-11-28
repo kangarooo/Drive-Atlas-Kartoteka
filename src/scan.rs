@@ -57,8 +57,46 @@ pub enum HashMode {
 /// Called with (files, bytes, current path).
 pub type ProgressFn<'a> = dyn FnMut(u64, u64, &str) + 'a;
 
+/// Which previews are kept in the catalog.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ThumbMode {
+    /// File list only.
+    None,
+    /// One cover picture per folder (a few MB).
+    #[default]
+    Cover,
+    /// A small preview of every photo (~15 KB each).
+    All,
+    /// A large preview of every photo (1024 px), to view photos while unplugged.
+    Large,
+}
+
+impl ThumbMode {
+    pub fn parse(s: &str) -> Option<ThumbMode> {
+        Some(match s {
+            "none" => ThumbMode::None,
+            "cover" | "" => ThumbMode::Cover,
+            "all" => ThumbMode::All,
+            "large" => ThumbMode::Large,
+            _ => return None,
+        })
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThumbMode::None => "none",
+            ThumbMode::Cover => "cover",
+            ThumbMode::All => "all",
+            ThumbMode::Large => "large",
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Options<'a> {
+    /// None: keep what the drive was added with.
+    pub thumbs: Option<ThumbMode>,
+    /// Long side of previews in pixels (default 256, 1024 for Large).
+    pub thumb_size: u32,
     pub no_exif: bool,
     pub skip_hidden: bool,
     pub hash: HashMode,
@@ -71,6 +109,7 @@ pub struct ScanResult {
     pub files: u64,
     pub dirs: u64,
     pub bytes: u64,
+    pub thumbs: u64,
     pub errors: u64,
     pub first_errors: Vec<String>,
     pub duration: Duration,
@@ -78,10 +117,7 @@ pub struct ScanResult {
 }
 
 fn unix(t: std::io::Result<SystemTime>) -> i64 {
-    t.ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 #[cfg(unix)]
@@ -96,39 +132,30 @@ fn device_id(_: &fs::Metadata) -> Option<u64> {
 
 /// Scans a catalogued drive mounted at `mount` (or the folder itself for a
 /// folder entry). `sub` limits the scan to a sub-folder ("" = all).
-pub fn scan_drive(
-    store: &Store,
-    d: &Drive,
-    mount: &Path,
-    sub: &str,
-    mut opt: Options,
-) -> Result<ScanResult> {
+pub fn scan_drive(store: &Store, d: &Drive, mount: &Path, sub: &str, mut opt: Options) -> Result<ScanResult> {
     let start = Instant::now();
-    let sub = sub.replace('\\', "/").trim_matches('/').to_string();
-    let root = if sub.is_empty() {
-        mount.to_path_buf()
-    } else {
-        mount.join(&sub)
+    let mode = opt.thumbs.or_else(|| ThumbMode::parse(&d.thumb_mode)).unwrap_or_default();
+    let regen = !d.thumb_mode.is_empty() && d.thumb_mode != mode.as_str() && mode != ThumbMode::None;
+    let thumb_size = match (opt.thumb_size, mode) {
+        (0, ThumbMode::Large) => 1024,
+        (0, _) => 256,
+        (n, _) => n,
     };
+    let sub = sub.replace('\\', "/").trim_matches('/').to_string();
+    let root = if sub.is_empty() { mount.to_path_buf() } else { mount.join(&sub) };
     let meta = fs::metadata(&root)?;
     if !meta.is_dir() {
         bail!("{} is not a folder", root.display());
     }
-    let mut res = ScanResult {
-        root: root.clone(),
-        ..Default::default()
-    };
+    let mut res = ScanResult { root: root.clone(), ..Default::default() };
 
     let old = store.entries(&d.id)?;
-    let prev: HashMap<&str, &Entry> = if d.scan_root == sub {
-        old.iter().map(|e| (e.path.as_str(), e)).collect()
-    } else {
-        HashMap::new()
-    };
+    let prev: HashMap<&str, &Entry> = if d.scan_root == sub { old.iter().map(|e| (e.path.as_str(), e)).collect() } else { HashMap::new() };
     let root_dev = device_id(&meta);
     let own_dir = fs::canonicalize(&store.home).unwrap_or_else(|_| store.home.clone());
 
     let mut entries: Vec<Entry> = Vec::new();
+    let mut photos_by_dir: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
     let mut last = Instant::now();
     let mut stack: Vec<(PathBuf, String)> = vec![(root.clone(), String::new())];
     while let Some((dir, rel_dir)) = stack.pop() {
@@ -166,17 +193,8 @@ pub fn scan_drive(
                     continue;
                 }
             };
-            let rel = if rel_dir.is_empty() {
-                name.clone()
-            } else {
-                format!("{rel_dir}/{name}")
-            };
-            let mut e = Entry {
-                path: rel.clone(),
-                mod_time: unix(info.modified()),
-                created: unix(info.created()),
-                ..Default::default()
-            };
+            let rel = if rel_dir.is_empty() { name.clone() } else { format!("{rel_dir}/{name}") };
+            let mut e = Entry { path: rel.clone(), mod_time: unix(info.modified()), created: unix(info.created()), ..Default::default() };
             if ft.is_dir() {
                 if fs::canonicalize(&p).is_ok_and(|c| c == own_dir) {
                     continue; // the catalog itself
@@ -230,6 +248,9 @@ pub fn scan_drive(
             }
             res.files += 1;
             res.bytes += e.size as u64;
+            if media::decodable(&e.ext()) {
+                photos_by_dir.entry(e.dir().to_string()).or_default().push(entries.len());
+            }
             entries.push(e);
             if last.elapsed() > Duration::from_millis(150) {
                 last = Instant::now();
@@ -240,10 +261,14 @@ pub fn scan_drive(
         }
     }
 
-    let (count, total) = entries
-        .iter()
-        .filter(|e| !e.is_dir)
-        .fold((0i64, 0u64), |(n, b), e| (n + 1, b + e.size as u64));
+    if mode != ThumbMode::None {
+        if regen {
+            entries.iter_mut().for_each(|e| e.thumb = false);
+            let _ = fs::remove_dir_all(store.home.join("thumbs").join(&d.id));
+        }
+        res.thumbs = make_thumbs(store, &d.id, &root, &mut entries, &photos_by_dir, mode, thumb_size);
+    }
+    let (count, total) = entries.iter().filter(|e| !e.is_dir).fold((0i64, 0u64), |(n, b), e| (n + 1, b + e.size as u64));
     store.save_entries(&d.id, entries)?;
     store.update_drive(&d.id, |dd| {
         dd.last_scan = GoTime::now();
@@ -251,12 +276,84 @@ pub fn scan_drive(
         dd.file_count = count;
         dd.total_bytes = total;
         dd.scan_root = sub.clone();
-        if dd.thumb_mode.is_empty() {
-            dd.thumb_mode = "cover".into();
-        }
+        dd.thumb_mode = mode.as_str().into();
     })?;
     res.duration = start.elapsed();
     Ok(res)
+}
+
+/// (entry index, got its own preview, (fingerprint, colour words)).
+type ThumbResult = (usize, bool, Option<(String, String)>);
+
+/// Makes the folder covers (the middle photo of each folder) and, in All
+/// and Large mode, a preview of every photo, on several threads. Also fills
+/// in each photo's fingerprint and colour words.
+fn make_thumbs(
+    store: &Store,
+    drive_id: &str,
+    root: &Path,
+    entries: &mut [Entry],
+    photos_by_dir: &std::collections::BTreeMap<String, Vec<usize>>,
+    mode: ThumbMode,
+    size: u32,
+) -> u64 {
+    use crate::catalog::has_thumb;
+    // (entry index, destination, is a folder cover)
+    let mut jobs: Vec<(usize, PathBuf, bool)> = Vec::new();
+    for (dir, idxs) in photos_by_dir {
+        let mut idxs = idxs.clone();
+        idxs.sort_by(|a, b| entries[*a].path.cmp(&entries[*b].path));
+        let cover = idxs[idxs.len() / 2];
+        let dest = store.folder_cover_path(drive_id, dir);
+        if !has_thumb(&dest) {
+            jobs.push((cover, dest, true));
+        }
+        if matches!(mode, ThumbMode::All | ThumbMode::Large) {
+            for i in idxs {
+                let dest = store.thumb_path(drive_id, &entries[i].path);
+                if !(entries[i].thumb && has_thumb(&dest)) {
+                    jobs.push((i, dest, false));
+                }
+            }
+        }
+    }
+    if jobs.is_empty() || fs::create_dir_all(store.home.join("thumbs").join(drive_id)).is_err() {
+        return 0;
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let made = std::sync::atomic::AtomicU64::new(0);
+    let results: std::sync::Mutex<Vec<ThumbResult>> = Default::default();
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(8);
+    let snapshot: Vec<(String, String)> = entries.iter().map(|e| (e.path.clone(), e.ext())).collect();
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some((i, dest, cover)) = jobs.get(k) else { break };
+                let (path, ext) = &snapshot[*i];
+                let src = root.join(path);
+                if let Ok(t) = media::thumbnail(&src, ext, size) {
+                    let ok = fs::write(dest, &t.jpeg).is_ok();
+                    if ok {
+                        made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    let info = Some((media::format_fingerprint(t.fingerprint), t.tags.join(" ")));
+                    results.lock().unwrap().push((*i, ok && !*cover, info));
+                }
+            });
+        }
+    });
+    for (i, thumb, info) in results.into_inner().unwrap() {
+        if thumb {
+            entries[i].thumb = true;
+        }
+        if let Some((ph, tags)) = info {
+            entries[i].phash = ph;
+            let old = entries[i].tags.clone();
+            entries[i].tags = media::merge_tags([old.split_whitespace().collect(), tags.split_whitespace().collect()]);
+        }
+    }
+    made.into_inner()
 }
 
 fn note_error(res: &mut ScanResult, p: &Path, e: &std::io::Error) {
@@ -276,58 +373,25 @@ mod tests {
         let drive = tempfile::tempdir().unwrap();
         let st = Store::open(cat.path()).unwrap();
         fs::create_dir_all(drive.path().join("DCIM/100")).unwrap();
-        fs::write(
-            drive.path().join("DCIM/100/IMG_1.JPG"),
-            b"not really a jpeg",
-        )
-        .unwrap();
+        fs::write(drive.path().join("DCIM/100/IMG_1.JPG"), b"not really a jpeg").unwrap();
         fs::write(drive.path().join("notes.txt"), b"hello").unwrap();
         fs::write(drive.path().join(".DS_Store"), b"x").unwrap();
         fs::write(drive.path().join(MARKER_NAME), b"{}").unwrap();
-        let d = Drive {
-            id: "d1".into(),
-            label: "Card".into(),
-            ..Default::default()
-        };
+        let d = Drive { id: "d1".into(), label: "Card".into(), ..Default::default() };
         st.put_drive(d.clone()).unwrap();
-        let r = scan_drive(
-            &st,
-            &d,
-            drive.path(),
-            "",
-            Options {
-                hash: HashMode::Quick,
-                ..Default::default()
-            },
-        )
-        .unwrap();
+        let r = scan_drive(&st, &d, drive.path(), "", Options { hash: HashMode::Quick, ..Default::default() }).unwrap();
         assert_eq!((r.files, r.dirs), (2, 2));
         let es = st.entries("d1").unwrap();
         let paths: Vec<&str> = es.iter().map(|e| e.path.as_str()).collect();
-        assert_eq!(
-            paths,
-            ["DCIM", "DCIM/100", "DCIM/100/IMG_1.JPG", "notes.txt"]
-        );
+        assert_eq!(paths, ["DCIM", "DCIM/100", "DCIM/100/IMG_1.JPG", "notes.txt"]);
         let txt = es.iter().find(|e| e.path == "notes.txt").unwrap();
         assert!(txt.quick_hash.starts_with('q') && txt.mod_time > 0);
         // A rating set earlier survives a rescan.
         let mut changed: Vec<Entry> = es.iter().cloned().collect();
-        changed
-            .iter_mut()
-            .find(|e| e.path == "notes.txt")
-            .unwrap()
-            .rating = 4;
+        changed.iter_mut().find(|e| e.path == "notes.txt").unwrap().rating = 4;
         st.save_entries("d1", changed).unwrap();
         scan_drive(&st, &d, drive.path(), "", Options::default()).unwrap();
-        assert_eq!(
-            st.entries("d1")
-                .unwrap()
-                .iter()
-                .find(|e| e.path == "notes.txt")
-                .unwrap()
-                .rating,
-            4
-        );
+        assert_eq!(st.entries("d1").unwrap().iter().find(|e| e.path == "notes.txt").unwrap().rating, 4);
         let dd = st.drive("d1").unwrap();
         assert_eq!((dd.file_count, dd.total_bytes), (2, 22));
     }

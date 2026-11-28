@@ -100,12 +100,8 @@ pub fn parse(s: &str) -> Result<Query> {
             "-rejected" => q.rejected = -1,
             _ if is_rating(&low) => parse_rating(&low, &mut q)?,
             _ if matches!(key, "label" | "color" | "colour") => q.label = val.to_string(),
-            _ if low.starts_with("size>") => {
-                q.min_size = parse_size(low[4..].trim_start_matches(['>', '=']))?
-            }
-            _ if low.starts_with("size<") => {
-                q.max_size = parse_size(low[4..].trim_start_matches(['<', '=']))?
-            }
+            _ if low.starts_with("size>") => q.min_size = parse_size(low[4..].trim_start_matches(['>', '=']))?,
+            _ if low.starts_with("size<") => q.max_size = parse_size(low[4..].trim_start_matches(['<', '=']))?,
             _ if key == "ext" => {
                 for e in val.split(',') {
                     let e = e.trim().trim_start_matches('.');
@@ -130,9 +126,7 @@ pub fn parse(s: &str) -> Result<Query> {
             _ if key == "camera" => q.camera = val.to_string(),
             _ if key == "date" => (q.after, q.before) = parse_date_range(val)?,
             _ if key == "created" => (q.created_after, q.created_before) = parse_date_range(val)?,
-            _ if key == "modified" => {
-                (q.modified_after, q.modified_before) = parse_date_range(val)?
-            }
+            _ if key == "modified" => (q.modified_after, q.modified_before) = parse_date_range(val)?,
             _ if key == "created-after" => q.created_after = parse_date_range(val)?.0,
             _ if key == "created-before" => q.created_before = parse_date_range(val)?.0,
             _ if key == "modified-after" => q.modified_after = parse_date_range(val)?.0,
@@ -149,24 +143,14 @@ pub fn parse(s: &str) -> Result<Query> {
 fn is_rating(s: &str) -> bool {
     let rest = s.strip_prefix("rating").or_else(|| s.strip_prefix("stars"));
     let Some(rest) = rest else { return false };
-    let rest = [">=", "<=", ":", ">", "<", "="]
-        .iter()
-        .find_map(|o| rest.strip_prefix(o));
+    let rest = [">=", "<=", ":", ">", "<", "="].iter().find_map(|o| rest.strip_prefix(o));
     matches!(rest, Some(d) if d.len() == 1 && d.as_bytes()[0].is_ascii_digit())
 }
 
 fn parse_rating(low: &str, q: &mut Query) -> Result<()> {
-    let v = low
-        .trim_start_matches("rating")
-        .trim_start_matches("stars")
-        .trim_start_matches(':');
-    let (op, num) = [">=", "<=", ">", "<", "="]
-        .iter()
-        .find_map(|o| v.strip_prefix(o).map(|n| (*o, n)))
-        .unwrap_or(("", v));
-    let n: i32 = num
-        .parse()
-        .map_err(|_| anyhow::anyhow!("rating: use rating>=3, rating:5 or stars<=2 (0–5)"))?;
+    let v = low.trim_start_matches("rating").trim_start_matches("stars").trim_start_matches(':');
+    let (op, num) = [">=", "<=", ">", "<", "="].iter().find_map(|o| v.strip_prefix(o).map(|n| (*o, n))).unwrap_or(("", v));
+    let n: i32 = num.parse().map_err(|_| anyhow::anyhow!("rating: use rating>=3, rating:5 or stars<=2 (0–5)"))?;
     if !(0..=5).contains(&n) {
         bail!("rating: use rating>=3, rating:5 or stars<=2 (0–5)");
     }
@@ -235,30 +219,18 @@ pub fn parse_size(s: &str) -> Result<i64> {
             s.pop();
         }
     }
-    let f: f64 = s
-        .trim()
-        .parse()
-        .map_err(|_| anyhow::anyhow!("bad size {s:?}"))?;
+    let f: f64 = s.trim().parse().map_err(|_| anyhow::anyhow!("bad size {s:?}"))?;
     Ok((f * mult) as i64)
 }
 
 /// "2024", "2024-06" or "2024-06-14" → [start, end) in local time, unix seconds.
 pub fn parse_date_range(s: &str) -> Result<(i64, i64)> {
-    let local = |d: NaiveDate| {
-        Local
-            .from_local_datetime(&d.and_hms_opt(0, 0, 0).unwrap())
-            .earliest()
-            .map(|t| t.timestamp())
-    };
+    let local = |d: NaiveDate| Local.from_local_datetime(&d.and_hms_opt(0, 0, 0).unwrap()).earliest().map(|t| t.timestamp());
     let parts: Vec<&str> = s.split('-').collect();
     let num = |p: &str| p.parse::<u32>().ok();
     let r = match parts.as_slice() {
         [y, m, d] if y.len() == 4 => {
-            let d0 = NaiveDate::from_ymd_opt(
-                num(y).unwrap_or(0) as i32,
-                num(m).unwrap_or(0),
-                num(d).unwrap_or(0),
-            );
+            let d0 = NaiveDate::from_ymd_opt(num(y).unwrap_or(0) as i32, num(m).unwrap_or(0), num(d).unwrap_or(0));
             d0.and_then(|d0| Some((local(d0)?, local(d0.succ_opt()?)?)))
         }
         [y, m] if y.len() == 4 => {
@@ -274,12 +246,7 @@ pub fn parse_date_range(s: &str) -> Result<(i64, i64)> {
         }
         [y] if y.len() == 4 => {
             let y = num(y).map(|y| y as i32);
-            y.and_then(|y| {
-                Some((
-                    local(NaiveDate::from_ymd_opt(y, 1, 1)?)?,
-                    local(NaiveDate::from_ymd_opt(y + 1, 1, 1)?)?,
-                ))
-            })
+            y.and_then(|y| Some((local(NaiveDate::from_ymd_opt(y, 1, 1)?)?, local(NaiveDate::from_ymd_opt(y + 1, 1, 1)?)?)))
         }
         _ => None,
     };
@@ -307,18 +274,10 @@ impl Query {
             return false;
         }
         let p = e.path.to_lowercase();
-        if self
-            .terms
-            .iter()
-            .any(|t| !p.contains(t.as_str()) && !has_tag(&e.tags, t))
-        {
+        if self.terms.iter().any(|t| !p.contains(t.as_str()) && !has_tag(&e.tags, t)) {
             return false;
         }
-        if self
-            .not
-            .iter()
-            .any(|t| p.contains(t.as_str()) || has_tag(&e.tags, t))
-        {
+        if self.not.iter().any(|t| p.contains(t.as_str()) || has_tag(&e.tags, t)) {
             return false;
         }
         if self.tags.iter().any(|t| !has_tag(&e.tags, t)) {
@@ -339,9 +298,7 @@ impl Query {
         if !self.exts.is_empty() && !self.exts.contains(&e.ext()) {
             return false;
         }
-        if !self.types.is_empty()
-            && (e.is_dir || !self.types.contains(media::kind_of(&e.ext()).as_str()))
-        {
+        if !self.types.is_empty() && (e.is_dir || !self.types.contains(media::kind_of(&e.ext()).as_str())) {
             return false;
         }
         if self.min_size > 0 && e.size < self.min_size {
@@ -353,8 +310,7 @@ impl Query {
         if !self.camera.is_empty() && !e.camera.to_lowercase().contains(&self.camera) {
             return false;
         }
-        if !in_range(e.created, self.created_after, self.created_before)
-            || !in_range(e.mod_time, self.modified_after, self.modified_before)
+        if !in_range(e.created, self.created_after, self.created_before) || !in_range(e.mod_time, self.modified_after, self.modified_before)
         {
             return false;
         }
@@ -378,10 +334,7 @@ fn in_range(unix: i64, after: i64, before: i64) -> bool {
 
 /// Whether a picture's tags hold the word; "sun" also finds "sunset".
 fn has_tag(tags: &str, word: &str) -> bool {
-    !tags.is_empty()
-        && tags
-            .split_whitespace()
-            .any(|t| t == word || word.len() >= 3 && t.starts_with(word))
+    !tags.is_empty() && tags.split_whitespace().any(|t| t == word || word.len() >= 3 && t.starts_with(word))
 }
 
 /// A search result.
@@ -392,12 +345,7 @@ pub struct Hit {
 }
 
 /// Searches every drive. limit 0 = no limit. Returns the hits and how many matched in all.
-pub fn run(
-    store: &Store,
-    q: &Query,
-    online: &HashMap<String, bool>,
-    limit: usize,
-) -> Result<(Vec<Hit>, usize)> {
+pub fn run(store: &Store, q: &Query, online: &HashMap<String, bool>, limit: usize) -> Result<(Vec<Hit>, usize)> {
     let mut hits = Vec::new();
     let mut total = 0;
     for d in store.drives() {
@@ -409,11 +357,7 @@ pub fn run(
             if q.match_entry(e) {
                 total += 1;
                 if limit == 0 || hits.len() < limit {
-                    hits.push(Hit {
-                        drive: d.clone(),
-                        entry: e.clone(),
-                        online: on,
-                    });
+                    hits.push(Hit { drive: d.clone(), entry: e.clone(), online: on });
                 }
             }
         }
@@ -426,11 +370,7 @@ mod tests {
     use super::*;
 
     fn e(path: &str, size: i64) -> Entry {
-        Entry {
-            path: path.into(),
-            size,
-            ..Default::default()
-        }
+        Entry { path: path.into(), size, ..Default::default() }
     }
 
     #[test]
@@ -440,11 +380,7 @@ mod tests {
         assert!(!q.match_entry(&e("Weddings/Smith/proof/IMG_1.CR3", 30 << 20)));
         assert!(!q.match_entry(&e("Weddings/Smith/IMG_1.CR3", 10)));
         let q = parse("type:photo").unwrap();
-        assert!(
-            q.match_entry(&e("a.NEF", 1))
-                && q.match_entry(&e("a.heic", 1))
-                && !q.match_entry(&e("a.mov", 1))
-        );
+        assert!(q.match_entry(&e("a.NEF", 1)) && q.match_entry(&e("a.heic", 1)) && !q.match_entry(&e("a.mov", 1)));
         let q = parse("\"grey card\"").unwrap();
         assert_eq!(q.terms, vec!["grey card"]);
     }
@@ -469,18 +405,12 @@ mod tests {
         assert!(!q.match_entry(&r));
         assert!(parse("rating:9").is_err());
         let q = parse("created:2024").unwrap();
-        assert!(
-            !q.match_entry(&e("a.jpg", 1)),
-            "unknown creation date matches no range"
-        );
+        assert!(!q.match_entry(&e("a.jpg", 1)), "unknown creation date matches no range");
     }
 
     #[test]
     fn sizes() {
         assert_eq!(parse_size("10mb").unwrap(), 10 << 20);
-        assert_eq!(
-            parse_size("1.5G").unwrap(),
-            (1.5 * (1u64 << 30) as f64) as i64
-        );
+        assert_eq!(parse_size("1.5G").unwrap(), (1.5 * (1u64 << 30) as f64) as i64);
     }
 }

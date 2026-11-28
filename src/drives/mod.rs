@@ -54,12 +54,7 @@ impl Volume {
         if !self.label.is_empty() {
             return self.label.clone();
         }
-        let base = self
-            .mount_point
-            .trim_end_matches(['/', '\\'])
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or("");
+        let base = self.mount_point.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("");
         if base.is_empty() || base == "." {
             self.mount_point.clone()
         } else {
@@ -89,13 +84,7 @@ pub fn list() -> Result<Vec<Volume>> {
 pub fn is_os_partition(v: &Volume) -> bool {
     let l = v.label.to_lowercase();
     let mp = v.mount_point.replace('\\', "/").to_lowercase();
-    for p in [
-        "/boot",
-        "/efi",
-        "/recovery",
-        "/system/volumes/",
-        "/private/var/vm",
-    ] {
+    for p in ["/boot", "/efi", "/recovery", "/system/volumes/", "/private/var/vm"] {
         if mp == p || mp.starts_with(&format!("{p}/")) || (p.ends_with('/') && mp.starts_with(p)) {
             return true;
         }
@@ -103,18 +92,7 @@ pub fn is_os_partition(v: &Volume) -> bool {
     if v.removable {
         return false;
     }
-    for w in [
-        "boot",
-        "efi",
-        "esp",
-        "recovery",
-        "system reserved",
-        "swap",
-        "msr",
-        "winre",
-        "preboot",
-        "vm",
-    ] {
+    for w in ["boot", "efi", "esp", "recovery", "system reserved", "swap", "msr", "winre", "preboot", "vm"] {
         if l == w
             || l.ends_with(&format!("_{w}"))
             || l.ends_with(&format!("-{w}"))
@@ -126,10 +104,7 @@ pub fn is_os_partition(v: &Volume) -> bool {
         }
     }
     let fs = v.fs_type.to_lowercase();
-    !v.system
-        && matches!(fs.as_str(), "vfat" | "fat" | "msdos" | "fat32")
-        && v.capacity > 0
-        && v.capacity < 2 << 30
+    !v.system && matches!(fs.as_str(), "vfat" | "fat" | "msdos" | "fat32") && v.capacity > 0 && v.capacity < 2 << 30
 }
 
 /// The file written at the root of catalogued drives.
@@ -161,8 +136,7 @@ pub fn read_marker(root: &Path) -> Result<Marker> {
         }
         Err(e) => return Err(e.into()),
     };
-    let m: Marker =
-        serde_json::from_slice(&b).map_err(|e| anyhow!("invalid {MARKER_NAME}: {e}"))?;
+    let m: Marker = serde_json::from_slice(&b).map_err(|e| anyhow!("invalid {MARKER_NAME}: {e}"))?;
     if m.id.is_empty() {
         bail!("invalid {MARKER_NAME}: missing id");
     }
@@ -209,13 +183,7 @@ pub fn identify(vols: &[Volume], known: &[Drive]) -> Vec<Match> {
     let mut seen = std::collections::HashSet::new();
     vols.iter()
         .map(|v| {
-            let mut m = Match {
-                volume: v.clone(),
-                drive: None,
-                by: "",
-                marker: None,
-                clone: false,
-            };
+            let mut m = Match { volume: v.clone(), drive: None, by: "", marker: None, clone: false };
             if let Ok(mk) = read_marker(Path::new(&v.mount_point)) {
                 m.clone = !seen.insert(mk.id.clone());
                 if !m.clone {
@@ -242,12 +210,7 @@ pub fn identify(vols: &[Volume], known: &[Drive]) -> Vec<Match> {
 fn match_fingerprint<'a>(v: &Volume, known: &[&'a Drive]) -> Option<&'a Drive> {
     known
         .iter()
-        .find(|d| {
-            !d.uuid.is_empty()
-                && !v.uuid.is_empty()
-                && d.uuid.eq_ignore_ascii_case(&v.uuid)
-                && similar_size(d.capacity, v.capacity)
-        })
+        .find(|d| !d.uuid.is_empty() && !v.uuid.is_empty() && d.uuid.eq_ignore_ascii_case(&v.uuid) && similar_size(d.capacity, v.capacity))
         .or_else(|| {
             known.iter().find(|d| {
                 !d.hardware_id.is_empty()
@@ -290,21 +253,10 @@ pub fn apply_volume(d: &mut Drive, v: &Volume) {
 
 /// Adds a connected volume to the catalog (or refreshes it) and, unless
 /// no_marker is set, writes the marker. Returns the drive and a warning.
-pub fn register(
-    store: &Store,
-    v: &Volume,
-    label: &str,
-    no_marker: bool,
-) -> Result<(Drive, Option<String>)> {
-    let mut vols: Vec<Volume> = list()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|o| o.mount_point != v.mount_point)
-        .collect();
+pub fn register(store: &Store, v: &Volume, label: &str, no_marker: bool) -> Result<(Drive, Option<String>)> {
+    let mut vols: Vec<Volume> = list().unwrap_or_default().into_iter().filter(|o| o.mount_point != v.mount_point).collect();
     vols.push(v.clone());
-    let m = identify(&vols, &store.drives())
-        .pop()
-        .expect("one match per volume");
+    let m = identify(&vols, &store.drives()).pop().expect("one match per volume");
     let mut d = match &m.drive {
         Some(d) => d.clone(),
         None => {
@@ -312,23 +264,14 @@ pub fn register(
                 Some(mk) if !m.clone => mk.id.clone(), // catalogued on another computer
                 _ => new_id(),
             };
-            Drive {
-                id,
-                created_at: GoTime::now(),
-                ..Default::default()
-            }
+            Drive { id, created_at: GoTime::now(), ..Default::default() }
         }
     };
     if !label.is_empty() {
         d.label = label.to_string();
     }
     if d.label.is_empty() {
-        d.label = m
-            .marker
-            .as_ref()
-            .map(|mk| mk.label.clone())
-            .filter(|l| !l.is_empty())
-            .unwrap_or_else(|| v.display());
+        d.label = m.marker.as_ref().map(|mk| mk.label.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| v.display());
     }
     apply_volume(&mut d, v);
     if v.system && d.role.is_empty() {
@@ -336,23 +279,14 @@ pub fn register(
     }
     let no_marker = no_marker || own_disk(v); // never write to the system disk or the home partition
     let mut warning = None;
-    let marker_ok = m
-        .marker
-        .as_ref()
-        .is_some_and(|mk| mk.id == d.id && !m.clone);
-    if !no_marker
-        && (!marker_ok
-            || (!label.is_empty() && m.marker.as_ref().is_some_and(|mk| mk.label != label)))
-    {
-        let created = m
-            .marker
-            .as_ref()
-            .filter(|mk| mk.id == d.id)
-            .map(|mk| mk.created)
-            .unwrap_or_else(GoTime::now);
+    let marker_ok = m.marker.as_ref().is_some_and(|mk| mk.id == d.id && !m.clone);
+    if !no_marker && (!marker_ok || (!label.is_empty() && m.marker.as_ref().is_some_and(|mk| mk.label != label))) {
+        let created = m.marker.as_ref().filter(|mk| mk.id == d.id).map(|mk| mk.created).unwrap_or_else(GoTime::now);
         match write_marker(Path::new(&v.mount_point), Marker { id: d.id.clone(), label: d.label.clone(), created, tool: String::new() }) {
             Ok(()) => d.has_marker = true,
-            Err(e) => warning = Some(format!("could not write {MARKER_NAME} ({e}); the drive will be recognised by its fingerprint instead")),
+            Err(e) => {
+                warning = Some(format!("could not write {MARKER_NAME} ({e}); the drive will be recognised by its fingerprint instead"))
+            }
         }
     } else if marker_ok {
         d.has_marker = true;
@@ -379,13 +313,7 @@ pub fn connected(store: &Store) -> Result<(HashMap<String, Volume>, Vec<Match>)>
         }
         let v = folder_volume_in(&vols, &d.folder);
         online.insert(d.id.clone(), v.clone());
-        matches.push(Match {
-            volume: v,
-            drive: Some(d),
-            by: "folder",
-            marker: None,
-            clone: false,
-        });
+        matches.push(Match { volume: v, drive: Some(d), by: "folder", marker: None, clone: false });
     }
     Ok((online, matches))
 }
@@ -411,20 +339,12 @@ pub fn resolve_mount(p: &Path) -> Result<Volume> {
 }
 
 pub fn path_has_prefix(p: &str, prefix: &str) -> bool {
-    let (p, prefix) = if sys::CASE_INSENSITIVE {
-        (p.to_lowercase(), prefix.to_lowercase())
-    } else {
-        (p.to_string(), prefix.to_string())
-    };
+    let (p, prefix) = if sys::CASE_INSENSITIVE { (p.to_lowercase(), prefix.to_lowercase()) } else { (p.to_string(), prefix.to_string()) };
     if p == prefix {
         return true;
     }
     let sep = std::path::MAIN_SEPARATOR;
-    let prefix = if prefix.ends_with(sep) {
-        prefix
-    } else {
-        format!("{prefix}{sep}")
-    };
+    let prefix = if prefix.ends_with(sep) { prefix } else { format!("{prefix}{sep}") };
     p.starts_with(&prefix)
 }
 
@@ -457,9 +377,7 @@ pub fn expand_path(p: &str) -> Result<PathBuf> {
         bail!("no folder given");
     }
     let p = if p == "~" || p.starts_with("~/") || p.starts_with("~\\") {
-        dirs::home_dir()
-            .ok_or_else(|| anyhow!("no home folder"))?
-            .join(&p[p.len().min(2)..])
+        dirs::home_dir().ok_or_else(|| anyhow!("no home folder"))?.join(&p[p.len().min(2)..])
     } else {
         PathBuf::from(p)
     };
@@ -506,23 +424,14 @@ fn folder_volume_in(vols: &[Volume], folder: &str) -> Volume {
         .filter(|v| path_has_prefix(folder, &v.mount_point))
         .max_by_key(|v| v.mount_point.len())
         .cloned()
-        .unwrap_or(Volume {
-            system: true,
-            ..Default::default()
-        });
+        .unwrap_or(Volume { system: true, ..Default::default() });
     v.mount_point = folder.to_string();
-    v.label = Path::new(folder)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    v.label = Path::new(folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     v
 }
 
 fn same_path(a: &str, b: &str) -> bool {
-    let (a, b) = (
-        a.trim_end_matches(['/', '\\']),
-        b.trim_end_matches(['/', '\\']),
-    );
+    let (a, b) = (a.trim_end_matches(['/', '\\']), b.trim_end_matches(['/', '\\']));
     if sys::CASE_INSENSITIVE {
         a.eq_ignore_ascii_case(b)
     } else {
@@ -533,15 +442,11 @@ fn same_path(a: &str, b: &str) -> bool {
 /// "This computer (host)" for the home folder, else the folder's name (host).
 pub fn default_folder_label(folder: &Path) -> String {
     let host = hostname();
-    let is_home =
-        home_dir().is_ok_and(|h| same_path(&h.to_string_lossy(), &folder.to_string_lossy()));
+    let is_home = home_dir().is_ok_and(|h| same_path(&h.to_string_lossy(), &folder.to_string_lossy()));
     let mut name = if is_home {
         "This computer".to_string()
     } else {
-        folder
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
+        folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     };
     if !host.is_empty() {
         name += &format!(" ({host})");
@@ -557,14 +462,8 @@ pub fn add_folder(store: &Store, p: &str, label: &str) -> Result<Drive> {
     let mut d = store
         .drives()
         .into_iter()
-        .find(|k| {
-            !k.folder.is_empty() && on_this_computer(k, &host) && same_path(&k.folder, &abs_s)
-        })
-        .unwrap_or_else(|| Drive {
-            id: new_id(),
-            created_at: GoTime::now(),
-            ..Default::default()
-        });
+        .find(|k| !k.folder.is_empty() && on_this_computer(k, &host) && same_path(&k.folder, &abs_s))
+        .unwrap_or_else(|| Drive { id: new_id(), created_at: GoTime::now(), ..Default::default() });
     d.folder = abs_s.clone();
     d.host = host;
     if !label.trim().is_empty() {
@@ -595,34 +494,10 @@ mod tests {
             ..Default::default()
         };
         assert!(is_os_partition(&v("/boot/efi", "", "vfat", 1 << 29, false)));
-        assert!(is_os_partition(&v(
-            "/media/x/kubuntu_boot",
-            "kubuntu_boot",
-            "ext4",
-            1 << 30,
-            false
-        )));
-        assert!(is_os_partition(&v(
-            "/media/x/ESP",
-            "",
-            "vfat",
-            300 << 20,
-            false
-        )));
-        assert!(!is_os_partition(&v(
-            "/media/x/CARD",
-            "CARD",
-            "vfat",
-            300 << 20,
-            true
-        )));
-        assert!(!is_os_partition(&v(
-            "/media/x/Photos",
-            "Photos",
-            "exfat",
-            2 << 40,
-            false
-        )));
+        assert!(is_os_partition(&v("/media/x/kubuntu_boot", "kubuntu_boot", "ext4", 1 << 30, false)));
+        assert!(is_os_partition(&v("/media/x/ESP", "", "vfat", 300 << 20, false)));
+        assert!(!is_os_partition(&v("/media/x/CARD", "CARD", "vfat", 300 << 20, true)));
+        assert!(!is_os_partition(&v("/media/x/Photos", "Photos", "exfat", 2 << 40, false)));
     }
 
     #[test]
@@ -630,52 +505,28 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_marker(
             dir.path(),
-            Marker {
-                id: "abcd1234abcd1234".into(),
-                label: "WD".into(),
-                created: GoTime::default(),
-                tool: String::new(),
-            },
+            Marker { id: "abcd1234abcd1234".into(), label: "WD".into(), created: GoTime::default(), tool: String::new() },
         )
         .unwrap();
         let m = read_marker(dir.path()).unwrap();
         assert_eq!(m.id, "abcd1234abcd1234");
         assert_eq!(m.tool, "Drive Atlas");
-        let vol = Volume {
-            mount_point: dir.path().to_string_lossy().into(),
-            uuid: "1234-ABCD".into(),
-            capacity: 1000,
-            ..Default::default()
-        };
-        let d = Drive {
-            id: "abcd1234abcd1234".into(),
-            label: "WD".into(),
-            ..Default::default()
-        };
-        let other = Drive {
-            id: "ffff".into(),
-            uuid: "1234-abcd".into(),
-            capacity: 1005,
-            ..Default::default()
-        };
+        let vol =
+            Volume { mount_point: dir.path().to_string_lossy().into(), uuid: "1234-ABCD".into(), capacity: 1000, ..Default::default() };
+        let d = Drive { id: "abcd1234abcd1234".into(), label: "WD".into(), ..Default::default() };
+        let other = Drive { id: "ffff".into(), uuid: "1234-abcd".into(), capacity: 1005, ..Default::default() };
         let ms = identify(std::slice::from_ref(&vol), &[d.clone(), other.clone()]);
         assert_eq!(ms[0].by, "marker");
         std::fs::remove_file(dir.path().join(MARKER_NAME)).unwrap();
         let ms = identify(&[vol], &[d, other]);
-        assert_eq!(
-            (ms[0].by, ms[0].drive.as_ref().unwrap().id.as_str()),
-            ("fingerprint", "ffff")
-        );
+        assert_eq!((ms[0].by, ms[0].drive.as_ref().unwrap().id.as_str()), ("fingerprint", "ffff"));
     }
 
     #[test]
     fn legacy_marker_is_renamed() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join(LEGACY_MARKER_NAME),
-            r#"{"id":"0123456789abcdef","created":"2025-01-01T00:00:00Z","tool":"kart"}"#,
-        )
-        .unwrap();
+        std::fs::write(dir.path().join(LEGACY_MARKER_NAME), r#"{"id":"0123456789abcdef","created":"2025-01-01T00:00:00Z","tool":"kart"}"#)
+            .unwrap();
         assert_eq!(read_marker(dir.path()).unwrap().id, "0123456789abcdef");
         assert!(dir.path().join(MARKER_NAME).exists());
     }

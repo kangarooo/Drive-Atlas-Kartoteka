@@ -5,8 +5,7 @@ use std::path::Path;
 
 use anyhow::{bail, Result};
 use windows_sys::Win32::Storage::FileSystem::{
-    GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
-    SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN,
+    GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS};
 
@@ -21,10 +20,7 @@ const DRIVE_CDROM: u32 = 5;
 const DRIVE_RAMDISK: u32 = 6;
 
 fn wide(s: &str) -> Vec<u16> {
-    std::ffi::OsStr::new(s)
-        .encode_wide()
-        .chain(Some(0))
-        .collect()
+    std::ffi::OsStr::new(s).encode_wide().chain(Some(0)).collect()
 }
 
 fn from_wide(b: &[u16]) -> String {
@@ -38,10 +34,7 @@ pub fn list_volumes() -> Result<Vec<Volume>> {
     if mask == 0 {
         bail!("GetLogicalDrives failed");
     }
-    let sys_drive = std::env::var("SystemDrive")
-        .unwrap_or_default()
-        .trim_end_matches('\\')
-        .to_uppercase();
+    let sys_drive = std::env::var("SystemDrive").unwrap_or_default().trim_end_matches('\\').to_uppercase();
     let mut out = Vec::new();
     for i in 0..26u32 {
         if mask & (1 << i) == 0 {
@@ -51,10 +44,7 @@ pub fn list_volumes() -> Result<Vec<Volume>> {
         let root = format!("{letter}:\\");
         let rootw = wide(&root);
         let dt = unsafe { GetDriveTypeW(rootw.as_ptr()) };
-        if !matches!(
-            dt,
-            DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_REMOTE | DRIVE_CDROM | DRIVE_RAMDISK
-        ) {
+        if !matches!(dt, DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_REMOTE | DRIVE_CDROM | DRIVE_RAMDISK) {
             continue;
         }
         let mut name = [0u16; 261];

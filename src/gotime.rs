@@ -25,12 +25,7 @@ impl GoTime {
         if secs == 0 {
             return GoTime(None);
         }
-        GoTime(
-            Local
-                .timestamp_opt(secs, 0)
-                .single()
-                .map(|t| t.fixed_offset()),
-        )
+        GoTime(Local.timestamp_opt(secs, 0).single().map(|t| t.fixed_offset()))
     }
     pub fn utc(&self) -> Option<DateTime<Utc>> {
         self.0.map(|t| t.with_timezone(&Utc))
@@ -70,9 +65,7 @@ impl<'de> Deserialize<'de> for GoTime {
         if s.is_empty() || s.starts_with("0001-01-01") {
             return Ok(GoTime(None));
         }
-        DateTime::parse_from_rfc3339(&s)
-            .map(|t| GoTime(Some(t)))
-            .map_err(serde::de::Error::custom)
+        DateTime::parse_from_rfc3339(&s).map(|t| GoTime(Some(t))).map_err(serde::de::Error::custom)
     }
 }
 
@@ -88,9 +81,6 @@ mod tests {
         }
         let z: GoTime = serde_json::from_str("\"0001-01-01T00:00:00Z\"").unwrap();
         assert!(z.is_zero());
-        assert_eq!(
-            serde_json::to_string(&z).unwrap(),
-            "\"0001-01-01T00:00:00Z\""
-        );
+        assert_eq!(serde_json::to_string(&z).unwrap(), "\"0001-01-01T00:00:00Z\"");
     }
 }

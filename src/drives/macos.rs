@@ -26,35 +26,21 @@ static CACHE: Mutex<Option<HashMap<String, DiskInfo>>> = Mutex::new(None);
 /// Volume UUID and media details from diskutil (cached per device).
 fn diskutil_info(device: &str, mount: &str) -> DiskInfo {
     let key = format!("{device}|{mount}");
-    if let Some(d) = CACHE
-        .lock()
-        .unwrap()
-        .get_or_insert_with(HashMap::new)
-        .get(&key)
-    {
+    if let Some(d) = CACHE.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
         return d.clone();
     }
     let mut di = DiskInfo::default();
-    if let Ok(out) = Command::new("diskutil")
-        .args(["info", "-plist", mount])
-        .output()
-    {
+    if let Ok(out) = Command::new("diskutil").args(["info", "-plist", mount]).output() {
         let text = String::from_utf8_lossy(&out.stdout);
         let mut key: Option<String> = None;
         for raw in text.lines() {
             let l = raw.trim();
-            if let Some(k) = l
-                .strip_prefix("<key>")
-                .and_then(|r| r.strip_suffix("</key>"))
-            {
+            if let Some(k) = l.strip_prefix("<key>").and_then(|r| r.strip_suffix("</key>")) {
                 key = Some(k.to_string());
                 continue;
             }
             let Some(k) = key.take() else { continue };
-            let val = l
-                .strip_prefix("<string>")
-                .and_then(|r| r.strip_suffix("</string>"))
-                .unwrap_or("");
+            let val = l.strip_prefix("<string>").and_then(|r| r.strip_suffix("</string>")).unwrap_or("");
             let is_true = l == "<true/>";
             match k.as_str() {
                 "VolumeUUID" => di.uuid = val.into(),
@@ -66,11 +52,7 @@ fn diskutil_info(device: &str, mount: &str) -> DiskInfo {
             }
         }
     }
-    CACHE
-        .lock()
-        .unwrap()
-        .get_or_insert_with(HashMap::new)
-        .insert(key, di.clone());
+    CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, di.clone());
     di
 }
 
@@ -87,23 +69,12 @@ pub fn list_volumes() -> Result<Vec<Volume>> {
     }
     let mut out = Vec::new();
     for st in &buf[..n as usize] {
-        let s = |a: &[libc::c_char]| {
-            unsafe { CStr::from_ptr(a.as_ptr()) }
-                .to_string_lossy()
-                .into_owned()
-        };
-        let (fstype, mp, from) = (
-            s(&st.f_fstypename),
-            s(&st.f_mntonname),
-            s(&st.f_mntfromname),
-        );
+        let s = |a: &[libc::c_char]| unsafe { CStr::from_ptr(a.as_ptr()) }.to_string_lossy().into_owned();
+        let (fstype, mp, from) = (s(&st.f_fstypename), s(&st.f_mntonname), s(&st.f_mntfromname));
         if fstype == "devfs" || fstype == "autofs" || fstype == "nullfs" {
             continue;
         }
-        if mp.starts_with("/System/Volumes/")
-            || mp.starts_with("/private/var/")
-            || mp.starts_with("/Library/Developer/CoreSimulator")
-        {
+        if mp.starts_with("/System/Volumes/") || mp.starts_with("/private/var/") || mp.starts_with("/Library/Developer/CoreSimulator") {
             continue;
         }
         let local = st.f_flags & (libc::MNT_LOCAL as u32) != 0;
@@ -145,7 +116,5 @@ pub fn hostname() -> String {
         return String::new();
     }
     let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    String::from_utf8_lossy(&buf[..n])
-        .trim_end_matches(".local")
-        .to_string()
+    String::from_utf8_lossy(&buf[..n]).trim_end_matches(".local").to_string()
 }
