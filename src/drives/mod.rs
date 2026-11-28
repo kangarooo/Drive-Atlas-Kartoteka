@@ -432,6 +432,11 @@ fn on_this_computer(d: &Drive, host: &str) -> bool {
     d.host.is_empty() || host.is_empty() || d.host.eq_ignore_ascii_case(host)
 }
 
+/// The volume a folder is on, named after the folder.
+pub fn folder_volume(folder: &str) -> Volume {
+    folder_volume_in(&list().unwrap_or_default(), folder)
+}
+
 fn folder_volume_in(vols: &[Volume], folder: &str) -> Volume {
     let mut v = vols
         .iter()
