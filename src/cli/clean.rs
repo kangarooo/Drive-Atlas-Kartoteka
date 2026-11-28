@@ -247,3 +247,79 @@ pub fn undo_cmd(st: &Store, id: &str) -> Result<()> {
     println!("\n{} steps undone, {} wait for a drive, {} could not be undone.", res.done, res.waiting, res.failed);
     Ok(())
 }
+
+/// "<drive>:<path>" on a connected drive, or a plain file path.
+fn local_path(st: &Store, roots: &ops::Roots, r: &str) -> Result<PathBuf> {
+    let p = std::path::Path::new(r);
+    if p.exists() {
+        return Ok(std::fs::canonicalize(p)?);
+    }
+    let Some((dref, rel)) = r.split_once(':').filter(|(_, p)| !p.is_empty()) else {
+        bail!("{r}: give <drive>:<path> or a file path");
+    };
+    let d = st.find_drive(dref)?;
+    match roots.get(&d.id) {
+        Some(root) => Ok(root.join(rel.trim_matches('/'))),
+        None => {
+            let mut msg = format!("{} is not connected", d.label);
+            if !d.location.is_empty() {
+                msg += &format!(" (kept at: {})", d.location);
+            }
+            bail!(msg)
+        }
+    }
+}
+
+fn quote(s: &str) -> String {
+    if s.is_empty() {
+        "(empty)".into()
+    } else {
+        format!("{s:?}")
+    }
+}
+
+pub fn diff_cmd(st: &Store, a: &str, b: &str, all: bool, image: &str, json: bool) -> Result<()> {
+    let roots = ops::connected_roots(st)?;
+    let (pa, pb) = (local_path(st, &roots, a)?, local_path(st, &roots, b)?);
+    let r = atlas::diff::files(&pa, &pb)?;
+    if json {
+        return print_json(&r);
+    }
+    println!("{}\n  A  {a}  ({})\n  B  {b}  ({})\n", col(&r.summary, "1"), format::size(r.size_a), format::size(r.size_b));
+    let max = if all { usize::MAX } else { 200 };
+    match r.kind.as_str() {
+        "text" => {
+            for (i, l) in r.lines.iter().enumerate() {
+                if i >= max {
+                    println!("… {} more lines (use --all)", r.lines.len() - i);
+                    break;
+                }
+                match l.op {
+                    b'+' => println!("{}", col(&format!("+ {}", l.text), "32")),
+                    b'-' => println!("{}", col(&format!("- {}", l.text), "31")),
+                    b'~' => println!("{}", col(&format!("  {}", l.text), "90")),
+                    _ => println!("  {}", l.text),
+                }
+            }
+        }
+        "sheet" => {
+            for (i, c) in r.cells.iter().enumerate() {
+                if i >= max {
+                    println!("… {} more cells (use --all)", r.cells.len() - i);
+                    break;
+                }
+                println!("  {}!{:<6} {} → {}", c.sheet, c.reference, col(&quote(&c.old), "31"), col(&quote(&c.new), "32"));
+            }
+        }
+        "image" => {
+            if !image.is_empty() && !r.image.is_empty() {
+                std::fs::write(image, &r.image)?;
+                println!("Difference picture (changes in red): {image}");
+            } else {
+                println!("Save a picture of the differences with --image diff.png");
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}

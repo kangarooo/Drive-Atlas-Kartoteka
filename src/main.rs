@@ -169,11 +169,134 @@ enum Cmd {
     },
     /// Undo the steps of a plan that were done
     Undo { id: String },
+    /// Documents kept in several versions ("report final v2.docx" …)
+    Versions {
+        #[arg(long, default_value = "")]
+        drive: String,
+        /// Not only documents: any file that isn't a photo, video or music
+        #[arg(long)]
+        all_types: bool,
+        /// Save a plan for family N (or N,M or all) giving older versions clear names
+        #[arg(long, default_value = "")]
+        plan: String,
+        /// With --plan: gather older versions in a _versions folder next to the newest
+        #[arg(long)]
+        collect: bool,
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Folders holding the same files, and which one should stay
+    Folders {
+        #[arg(long, default_value = "")]
+        drive: String,
+        #[arg(long, default_value_t = 3)]
+        min_files: usize,
+        /// Save a merge plan for pair N (or N,M or all)
+        #[arg(long, default_value = "")]
+        plan: String,
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Needless nesting such as Shoot/Shoot or Trip/New folder
+    Flatten {
+        #[arg(long, default_value = "")]
+        drive: String,
+        /// Save a flatten plan for suggestion N (or N,M or all)
+        #[arg(long, default_value = "")]
+        plan: String,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rename files by a template, e.g. "{date:YYYYMMDD}_{client}_{seq:4}"
+    #[command(name = "rename-files", after_help = cli::tidy::TEMPLATE_HELP)]
+    RenameFiles {
+        /// <drive>:<folder>
+        target: String,
+        template: String,
+        #[command(flatten)]
+        o: OrgArgs,
+    },
+    /// Move files into folders by date (or any template)
+    #[command(after_help = cli::tidy::TEMPLATE_HELP)]
+    Sort {
+        /// <drive>:<folder>
+        target: String,
+        #[arg(default_value = "{date:YYYY}/{date:YYYY-MM-DD}")]
+        pattern: String,
+        /// Build the new folders from the drive root
+        #[arg(long)]
+        to_root: bool,
+        /// Build them next to the folder (in its parent) instead of inside it
+        #[arg(long)]
+        in_parent: bool,
+        #[command(flatten)]
+        o: OrgArgs,
+    },
+    /// Folders that would be clearer sorted
+    #[command(alias = "organise")]
+    Organize {
+        #[arg(long, default_value = "")]
+        drive: String,
+        #[arg(long, default_value_t = 3)]
+        min_days: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Compare two versions: text, Word/OpenOffice/PDF, spreadsheets, pictures
+    #[command(alias = "compare")]
+    Diff {
+        /// <drive>:<path> on a connected drive, or a file path
+        a: String,
+        b: String,
+        /// Print every changed line or cell (default: the first 200)
+        #[arg(long)]
+        all: bool,
+        /// For pictures: save the difference picture (PNG) here
+        #[arg(long, default_value = "")]
+        image: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Version and catalog location
     Version,
 }
 
+#[derive(clap::Args)]
+struct OrgArgs {
+    /// Also files in sub-folders
+    #[arg(short = 'r')]
+    recursive: bool,
+    /// Only files matching these search words, e.g. "type:photo" or "ext:jpg,cr2"
+    #[arg(long, default_value = "")]
+    only: String,
+    /// Value for a custom field, e.g. --set client=Smith (repeatable)
+    #[arg(long)]
+    set: Vec<String>,
+    /// Save as a plan (otherwise only a preview)
+    #[arg(long)]
+    plan: bool,
+    #[arg(long, default_value_t = 40)]
+    limit: usize,
+}
+
+impl OrgArgs {
+    fn into_cli(self) -> cli::tidy::OrganizeArgs {
+        cli::tidy::OrganizeArgs { recursive: self.recursive, only: self.only, set: self.set, plan: self.plan, limit: self.limit }
+    }
+}
+
 fn main() {
+    // Quietly stop when the output is piped into `head` and the like.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     if let Err(e) = run() {
         eprintln!("drive-atlas: {e:#}");
         std::process::exit(1);
@@ -264,6 +387,19 @@ fn run() -> Result<()> {
         Cmd::Plan { args } => cli::clean::plan_cmd(&open_store()?, &args),
         Cmd::Apply { id, dry_run } => cli::clean::apply_cmd(&open_store()?, &id, dry_run),
         Cmd::Undo { id } => cli::clean::undo_cmd(&open_store()?, &id),
+        Cmd::Versions { drive, all_types, plan, collect, limit, json } => {
+            cli::tidy::versions_cmd(&open_store()?, &drive, all_types, &plan, collect, limit, json)
+        }
+        Cmd::Folders { drive, min_files, plan, limit, json } => {
+            cli::tidy::folders_cmd(&open_store()?, &drive, min_files, &plan, limit, json)
+        }
+        Cmd::Flatten { drive, plan, limit, json } => cli::tidy::flatten_cmd(&open_store()?, &drive, &plan, limit, json),
+        Cmd::RenameFiles { target, template, o } => cli::tidy::rename_cmd(&open_store()?, &target, &template, &o.into_cli()),
+        Cmd::Sort { target, pattern, to_root, in_parent, o } => {
+            cli::tidy::sort_cmd(&open_store()?, &target, &pattern, to_root, in_parent, &o.into_cli())
+        }
+        Cmd::Organize { drive, min_days, json } => cli::tidy::organize_cmd(&open_store()?, &drive, min_days, json),
+        Cmd::Diff { a, b, all, image, json } => cli::clean::diff_cmd(&open_store()?, &a, &b, all, &image, json),
         Cmd::Fav { action, target, note } => cmd_fav(&open_store()?, action.as_deref(), target.as_deref(), &note),
     }
 }
@@ -421,7 +557,7 @@ fn cmd_scan(st: &Store, drive: Option<&str>, sub: &str, o: ScanOpts) -> Result<(
 }
 
 /// "<drive>[:folder]" → drive and folder.
-fn split_target(st: &Store, t: &str) -> Result<(Drive, String)> {
+pub(crate) fn split_target(st: &Store, t: &str) -> Result<(Drive, String)> {
     // A drive letter like "E:" must not be taken for "drive:folder".
     if let Ok(d) = st.find_drive(t) {
         return Ok((d, String::new()));
