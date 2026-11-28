@@ -111,7 +111,7 @@ jobs:
         run: |
           cd dist && sha256sum * > SHA256SUMS && cd ..
           ver="${TAG#rust-v}"
-          title="Drive Atlas $ver · Rust · terminal (preview)"
+          title="Drive Atlas $ver · Rust · terminal and app window (preview)"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
