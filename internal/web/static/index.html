@@ -304,6 +304,16 @@ dialog.wide { width: min(1000px, 96vw); }
 "use strict";
 const TOKEN = "{{TOKEN}}";
 const VERSION = "{{VERSION}}";
+// In Drive Atlas's own window (not a browser tab) web links open in the default browser.
+const EMBEDDED = "{{EMBEDDED}}" === "true";
+if (EMBEDDED) {
+  document.addEventListener("click", e => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || !/^https?:/i.test(a.getAttribute("href"))) return;
+    e.preventDefault();
+    fetch("/api/openurl", { method: "POST", headers: { "Content-Type": "application/json", "X-Drive-Atlas-Token": TOKEN }, body: JSON.stringify({ url: a.href }) });
+  }, true);
+}
 const $ = (s, el = document) => el.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -1691,6 +1701,7 @@ function stopCull() {
 
 async function printLabels(id) {
   try {
+    if (EMBEDDED) { await api("/api/labels?" + qp({ d: id || "", open: 1 })); toast("Labels opened in your browser – print them from there"); return; }
     const r = await fetch("/api/labels?" + qp({ d: id || "" }), { headers: { "X-Drive-Atlas-Token": TOKEN } });
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
     const url = URL.createObjectURL(new Blob([await r.text()], { type: "text/html" }));

@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           go build -o drive-atlas${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/drive-atlas
-          go build -o drive-atlas-window${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/drive-atlas-window
+          go build -o drive-atlas-browser-window${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/drive-atlas-window
           ./drive-atlas version
           ./drive-atlas drives
 
@@ -110,11 +110,81 @@ jobs:
           & .\imgtest.exe "-test.run=TestRealImage" "-test.v"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+  desktop:
+    # The window app (Wails): a real app window using the system's web view.
+    # It needs cgo on Linux and macOS, so each system builds its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, goos: linux, arch: amd64 }
+          - { os: ubuntu-24.04-arm, goos: linux, arch: arm64 }
+          - { os: macos-latest, goos: darwin, arch: arm64 }
+          - { os: macos-latest, goos: darwin, arch: amd64 }
+          - { os: windows-latest, goos: windows, arch: amd64 }
+          - { os: windows-latest, goos: windows, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Use the tag's code if the tag exists
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: git checkout "refs/tags/${{ inputs.tag }}" 2>/dev/null || true
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: false
+      - name: Linux – GTK 4 and WebKitGTK 6.0
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev xvfb >/dev/null
+      - name: Build
+        shell: bash
+        working-directory: desktop
+        env:
+          VERSION: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+        run: |
+          set -e
+          go mod tidy
+          ld="-s -w -X main.Version=$VERSION"
+          out="drive-atlas-window-${{ matrix.goos }}-${{ matrix.arch }}"
+          if [ "${{ matrix.goos }}" = windows ]; then ld="$ld -H=windowsgui"; out="$out.exe"; export CGO_ENABLED=0; else export CGO_ENABLED=1; fi
+          GOOS=${{ matrix.goos }} GOARCH=${{ matrix.arch }} go build -trimpath -ldflags "$ld" -o "../desktop-dist/$out" .
+          ls -la ../desktop-dist
+      - name: Vet
+        if: matrix.arch == 'amd64' || runner.os == 'Linux'
+        working-directory: desktop
+        shell: bash
+        run: CGO_ENABLED=$([ "${{ matrix.goos }}" = windows ] && echo 0 || echo 1) go vet .
+      - name: Linux – does the window start? (virtual screen, 8 seconds)
+        if: runner.os == 'Linux'
+        run: |
+          export DRIVE_ATLAS_HOME="$RUNNER_TEMP/catalog"
+          set +e
+          xvfb-run -a timeout 8 ./desktop-dist/drive-atlas-window-linux-${{ matrix.arch }}
+          code=$?
+          echo "exit code $code (124 = still running after 8 s, as it should)"
+          test $code -eq 124
+      - name: Keep go.sum and the dependencies (for offline builds)
+        if: matrix.goos == 'linux' && matrix.arch == 'amd64'
+        working-directory: desktop
+        run: go mod vendor && tar -czf ../desktop-vendor.tgz go.mod go.sum vendor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.goos }}-${{ matrix.arch }}
+          path: desktop-dist/*
+      - uses: actions/upload-artifact@v4
+        if: matrix.goos == 'linux' && matrix.arch == 'amd64'
+        with:
+          name: desktop-vendor
+          path: desktop-vendor.tgz
+
   release:
     # Runs for a pushed version tag, a release published on github.com,
     # or a manual "Run workflow" with a tag.
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.event_name == 'workflow_dispatch'
-    needs: [test, disk-images]
+    needs: [test, disk-images, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -131,8 +201,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: The window apps built on each system
+        uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*-*
+          path: desktop-dist
+          merge-multiple: true
       - name: Build terminal and window apps for all platforms
-        run: packaging/build-release.sh "$TAG"
+        run: ls -la desktop-dist && packaging/build-release.sh "$TAG"
       - name: Sign (only when certificates are set up as secrets)
         env:
           WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}

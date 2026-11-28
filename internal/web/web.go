@@ -51,6 +51,20 @@ type Options struct {
 	AutoQuit bool
 	Version  string
 	Logf     func(format string, args ...any)
+	// Embedded: the pages are shown in Drive Atlas's own window (Wails),
+	// which hands requests straight to the handler – no network port, no
+	// browser. Links to web sites open in the default browser.
+	Embedded bool
+}
+
+// Handler returns the window app's pages and API as an http.Handler, for
+// showing them in an app window instead of a browser (see Options.Embedded).
+func Handler(store *catalog.Store, opt Options) http.Handler {
+	opt.Embedded = true
+	var tok [16]byte
+	_, _ = rand.Read(tok[:])
+	s := &server{store: store, token: hex.EncodeToString(tok[:]), opt: opt, views: map[string]*view{}, lastPing: time.Now()}
+	return s.routes()
 }
 
 type server struct {
@@ -302,6 +316,7 @@ func (s *server) routes() http.Handler {
 		"POST /api/cull/undo":                 s.handleCullUndo,
 		"GET /api/lightroom":                  s.handleLightroom,
 		"GET /api/labels":                     s.handleLabels,
+		"POST /api/openurl":                   s.handleOpenURL,
 	}
 	for pattern, h := range api {
 		mux.Handle(pattern, s.guard(h))
@@ -313,6 +328,12 @@ func (s *server) routes() http.Handler {
 // so other web pages and other users of the computer can't use the API.
 func (s *server) guard(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.opt.Embedded {
+			// Requests come only from our own window, handed over in-process.
+			w.Header().Set("Cache-Control", "no-store")
+			h(w, r)
+			return
+		}
 		if r.Host != s.host {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
@@ -333,6 +354,14 @@ func (s *server) guard(h http.HandlerFunc) http.Handler {
 }
 
 func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if s.opt.Embedded {
+		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
+			http.NotFound(w, r)
+			return
+		}
+		s.writePage(w)
+		return
+	}
 	if r.Host != s.host {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
@@ -355,9 +384,14 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "open Drive Atlas from its app icon or `drive-atlas gui`", http.StatusForbidden)
 		return
 	}
+	s.writePage(w)
+}
+
+func (s *server) writePage(w http.ResponseWriter) {
 	b, _ := static.ReadFile("static/index.html")
 	page := strings.Replace(string(b), "{{TOKEN}}", s.token, 1)
 	page = strings.Replace(page, "{{VERSION}}", s.opt.Version, 1)
+	page = strings.Replace(page, "{{EMBEDDED}}", strconv.FormatBool(s.opt.Embedded), 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
@@ -1357,4 +1391,19 @@ func (s *server) addFolder(w http.ResponseWriter, folder, label, location string
 		warn = err.Error()
 	}
 	writeJSON(w, map[string]string{"id": d.ID, "warning": warn})
+}
+
+// handleOpenURL opens a web address in the default browser (from the app
+// window, where links can't open a browser tab themselves).
+func (s *server) handleOpenURL(w http.ResponseWriter, r *http.Request) {
+	var req struct{ URL string }
+	if err := readJSON(r, &req); err != nil || !(strings.HasPrefix(req.URL, "https://") || strings.HasPrefix(req.URL, "http://")) {
+		fail(w, 400, "only web addresses can be opened")
+		return
+	}
+	if err := opener.OpenURL(req.URL); err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }

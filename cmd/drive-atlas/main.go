@@ -145,6 +145,9 @@ func run(args []string) error {
 		}
 		if !term.IsTerminal() {
 			// Double-clicked in a file manager: there is no terminal to draw in.
+			if startWindowApp() {
+				return nil
+			}
 			return web.Run(st, web.Options{OpenBrowser: true, AutoQuit: true, Version: Version,
 				Logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f, a...) }})
 		}
@@ -164,8 +167,13 @@ func run(args []string) error {
 		noBrowser := fs.Bool("no-browser", false, "don't open the browser, just print the address")
 		addr := fs.String("addr", "127.0.0.1:0", "address to listen on (keep it on 127.0.0.1)")
 		quit := fs.Bool("quit-when-closed", false, "stop about a minute after the last window is closed (used by the menu entry)")
+		inBrowser := fs.Bool("browser", false, "show it in the web browser instead of the app window")
 		if _, err := parseFlags(fs, rest); err != nil {
 			return err
+		}
+		if !*inBrowser && !*noBrowser && *addr == "127.0.0.1:0" && startWindowApp() {
+			fmt.Println("Drive Atlas opened in its own window.")
+			return nil
 		}
 		st, err := openStore()
 		if err != nil {
