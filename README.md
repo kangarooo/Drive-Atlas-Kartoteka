@@ -38,15 +38,18 @@ the Go version reads the Rust-written catalog.
 | Folders on this computer (home folder and folders inside it; nothing written there) | ✅ |
 | Scanning: size, modified and **created** dates, **photo capture date and camera (EXIF)**, quick/full hashes; unchanged files keep previews, picture words and ratings | ✅ |
 | Search language (words, `-exclude`, `ext:`, `type:`, `drive:`, `online`, `size>`, `date:`, `created:`, `modified-after:`, `camera:`, `tag:`, `rating>=`, `label:` …) | ✅ |
-| Commands: `drives`, `add`, `scan`, `ls -l/--json`, `search`, `info`, `label`, `forget`, `fav`, `version` | ✅ |
-| Previews (thumbnails, RAW embedded previews) | next |
-| Duplicates, similar photos, versions and diffs, folder merge and flatten, plans with undo | planned |
+| Commands: `drives`, `add`, `scan`, `ls -l/-r/--json`, `search`, `info`, `label`, `forget`, `fav`, `open`, `version` – same output as the Go version | ✅ |
+| Previews (thumbnails, RAW embedded previews), photo fingerprints, colour words | ✅ |
+| Duplicates (`dupes`), similar photos (`similar`), RAW+JPEG pairs (`pairs`) | ✅ |
+| Versions (`versions`), compare files (`diff`: text, Word, OpenOffice, PowerPoint, PDF, EPUB, Excel, ODS, CSV, pictures) | ✅ |
+| Folder merge (`folders`), `flatten`, `rename-files`, `sort`, `organize` – all as plans with `apply`/`undo` (same plan files as Go) | ✅ |
+| Ratings and labels in XMP sidecars (`rate`, `cull`), Lightroom catalogs (`lightroom`), folder stores | ✅ |
+| `export` (presets, watermark, GPS removed), `publish wordpress` / `publish rclone` | ✅ |
+| Plugins and hooks, QR drive labels (`qr-label`), photo words (`understand`, `--ai` with Ollama), `words`, `index-desktop` | ✅ |
+| Drive health (SMART, speed test, history), watch | next |
+| Offload, backups, before-reinstall (apps, app data, `/etc`), vault, disk images | planned |
 | Terminal UI (ratatui) | planned |
-| Window app (Tauri, reusing the same screens: `ui/index.html`) | planned |
-| Rename/resize/export, WordPress and rclone publishing | planned |
-| Offload, backups, before-reinstall (apps, app data, `/etc`), disk images | planned |
-| Drive health (SMART, speed test, history), watch | planned |
-| Ratings (XMP), Lightroom, folder store, plugins, QR labels, photo words | planned |
+| Window app (reusing the same screens: `ui/index.html`) | planned |
 
 ## Commands
 

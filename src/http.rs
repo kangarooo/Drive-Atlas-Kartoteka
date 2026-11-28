@@ -3,6 +3,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -78,4 +79,72 @@ pub fn request(method: &str, url: &str, json: Option<&[u8]>, timeout: Duration) 
         bail!("{host} answered {status}");
     }
     Ok(Response { status, body })
+}
+
+/// What to send.
+pub enum Body<'a> {
+    None,
+    Bytes(&'a [u8]),
+    File(&'a Path),
+}
+
+/// An HTTPS request through the system's curl (Windows 10+, macOS and Linux
+/// have it). The user and password go to curl on stdin, never on its command
+/// line, so other programs can't read them in the process list.
+pub fn curl(
+    method: &str,
+    url: &str,
+    auth: Option<(&str, &str)>,
+    headers: &[(&str, &str)],
+    body: Body,
+    timeout: Duration,
+) -> Result<Response> {
+    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let mut cfg =
+        format!("url = {}\nrequest = {}\nsilent\nshow-error\nmax-time = {}\n", quote(url), quote(method), timeout.as_secs().max(1));
+    if let Some((u, p)) = auth {
+        cfg += &format!("user = {}\n", quote(&format!("{u}:{p}")));
+    }
+    for (k, v) in headers {
+        cfg += &format!("header = {}\n", quote(&format!("{k}: {v}")));
+    }
+    let tmp;
+    match body {
+        Body::None => {}
+        Body::Bytes(b) => {
+            tmp = tempfile_in_temp(b)?;
+            cfg += &format!("data-binary = {}\n", quote(&format!("@{}", tmp.display())));
+        }
+        Body::File(p) => cfg += &format!("data-binary = {}\n", quote(&format!("@{}", p.display()))),
+    }
+    cfg += "write-out = \"\\n%{http_code}\"\n";
+    let mut child = crate::hidecmd::command("curl")
+        .args(["--config", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|_| anyhow!("curl is needed to reach {url} and wasn't found"))?;
+    child.stdin.take().unwrap().write_all(cfg.as_bytes())?;
+    let out = child.wait_with_output()?;
+    if let Body::Bytes(_) = body {
+        let _ = std::fs::remove_file(std::env::temp_dir().join(format!("drive-atlas-body-{}", std::process::id())));
+    }
+    if !out.status.success() && out.stdout.is_empty() {
+        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    let mut stdout = out.stdout;
+    let nl = stdout.iter().rposition(|&c| c == b'\n').unwrap_or(0);
+    let status = String::from_utf8_lossy(&stdout[nl..]).trim().parse::<u16>().unwrap_or(0);
+    stdout.truncate(nl);
+    if status == 0 {
+        bail!("no answer from {url}: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(Response { status, body: stdout })
+}
+
+fn tempfile_in_temp(b: &[u8]) -> Result<std::path::PathBuf> {
+    let p = std::env::temp_dir().join(format!("drive-atlas-body-{}", std::process::id()));
+    std::fs::write(&p, b)?;
+    Ok(p)
 }

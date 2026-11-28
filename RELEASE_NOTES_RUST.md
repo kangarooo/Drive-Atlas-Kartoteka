@@ -8,5 +8,8 @@ It uses the same catalog as the Go version (drives, file lists, markers, hashes)
 | `drive-atlas-rust-macos-arm64` / `-macos-amd64` | Mac with Apple chip / Intel |
 | `drive-atlas-rust-windows-amd64.exe` / `-windows-arm64.exe` | Windows |
 
-Works: `drives`, `add`, `scan` (with created dates, photo capture date and camera, hashes), `ls`, `search`, `info`, `label`, `forget`, `fav`.
-Not yet: previews, duplicates, the terminal UI, the window app, backups, health checks – use the Go version for those.
+New in alpha.2: previews, duplicates, similar photos, RAW+JPEG pairs, versions, `diff` (text, Word, OpenOffice, PowerPoint, PDF, Excel, CSV, pictures), folder merge, flatten, rename-files, sort, organize, plans with apply/undo (the same plan files as the Go version), ratings in XMP sidecars and cull sessions, Lightroom catalogs, folder stores, export with presets and watermarks, publishing to WordPress or with rclone, plugins and hooks, QR drive labels, photo words (with Ollama for `--ai`), desktop search index.
+
+Command output is the same as the Go version's, so scripts keep working.
+
+Not yet: drive health checks, offload/backups/before-reinstall, the terminal UI and the window app – use the Go version for those.

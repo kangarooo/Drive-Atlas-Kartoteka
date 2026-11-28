@@ -339,6 +339,74 @@ enum Cmd {
         #[arg(long, default_value = "")]
         dir: String,
     },
+    /// Copies of photos for sharing: resized, cropped, watermarked, location removed
+    #[command(after_help = "Presets: web, wordpress, instagram, square, email, full")]
+    Export {
+        /// <drive>:<folder>
+        source: String,
+        /// A new folder for the copies
+        target: String,
+        #[arg(long, default_value = "web")]
+        preset: String,
+        /// Long side in pixels (overrides the preset's size)
+        #[arg(long, default_value_t = 0)]
+        size: u32,
+        /// JPEG quality 1–100 (default: the preset's)
+        #[arg(long, default_value_t = 0)]
+        quality: u8,
+        /// jpg or png
+        #[arg(long, default_value = "jpg")]
+        format: String,
+        /// PNG logo to put on every picture
+        #[arg(long, default_value = "")]
+        watermark: String,
+        /// Watermark position: br, bl, tr, tl, center
+        #[arg(long, default_value = "br")]
+        wm_pos: String,
+        /// Watermark width as % of the picture width
+        #[arg(long, default_value_t = 20)]
+        wm_size: u32,
+        /// Watermark opacity 1–100
+        #[arg(long, default_value_t = 70)]
+        wm_opacity: u32,
+        /// Keep the GPS location in the copies (removed by default)
+        #[arg(long)]
+        keep_gps: bool,
+        /// No metadata at all in the copies
+        #[arg(long)]
+        strip_all: bool,
+        /// Also photos in sub-folders (kept as sub-folders)
+        #[arg(short = 'r')]
+        recursive: bool,
+        /// Only photos matching these search words, e.g. "date:2024-06"
+        #[arg(long, default_value = "")]
+        only: String,
+    },
+    /// Upload copies: `publish wordpress <folder> --site … --user …` or `publish rclone <folder> <remote>:<path>`
+    #[command(alias = "upload")]
+    Publish {
+        /// wordpress (wp) or rclone
+        target: String,
+        args: Vec<String>,
+        /// Site address, e.g. https://example.com (or $DRIVE_ATLAS_WP_SITE)
+        #[arg(long, default_value = "")]
+        site: String,
+        /// WordPress user name (or $DRIVE_ATLAS_WP_USER)
+        #[arg(long, default_value = "")]
+        user: String,
+        /// Application password (better: $DRIVE_ATLAS_WP_PASSWORD, so it isn't in your shell history)
+        #[arg(long, default_value = "")]
+        app_password: String,
+        /// Post status: draft, publish, private or pending
+        #[arg(long, default_value = "draft")]
+        status: String,
+        /// Post title (when uploading one folder)
+        #[arg(long, default_value = "")]
+        title: String,
+        /// Category for every post (default: the folder above each gallery)
+        #[arg(long, default_value = "")]
+        category: String,
+    },
     /// Command plugins and hooks
     #[command(alias = "hooks")]
     Plugins,
@@ -576,6 +644,41 @@ fn run() -> Result<()> {
         }
         Cmd::Words => cli::understand::words_cmd(&open_store()?),
         Cmd::IndexDesktop { dir } => cli::understand::index_desktop_cmd(&open_store()?, &dir),
+        Cmd::Export {
+            source,
+            target,
+            preset,
+            size,
+            quality,
+            format,
+            watermark,
+            wm_pos,
+            wm_size,
+            wm_opacity,
+            keep_gps,
+            strip_all,
+            recursive,
+            only,
+        } => {
+            let a = cli::publish::ExportArgs {
+                preset,
+                size,
+                quality,
+                format,
+                watermark,
+                wm_pos,
+                wm_size,
+                wm_opacity,
+                keep_gps,
+                strip_all,
+                recursive,
+                only,
+            };
+            cli::publish::export_cmd(&open_store()?, &source, &target, a)
+        }
+        Cmd::Publish { target, args, site, user, app_password, status, title, category } => {
+            cli::publish::publish_cmd(&target, &args, cli::publish::WpArgs { site, user, app_password, status, title, category })
+        }
         Cmd::Plugins => {
             let st = open_store()?;
             let ps = atlas::plugins::list(&st.home);

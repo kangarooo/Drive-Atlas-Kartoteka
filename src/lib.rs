@@ -21,6 +21,7 @@ pub mod opener;
 pub mod ops;
 pub mod organize;
 pub mod plugins;
+pub mod publish;
 pub mod qr;
 pub mod query;
 pub mod scan;

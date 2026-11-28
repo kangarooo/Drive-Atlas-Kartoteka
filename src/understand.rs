@@ -245,6 +245,9 @@ pub fn parse_words(s: &str) -> Vec<String> {
     out
 }
 
+/// Called with (done, total, file being read).
+pub type ProgressFn = dyn Fn(usize, usize, &str) + Sync;
+
 #[derive(Default)]
 pub struct Options<'a> {
     /// Connected drives (files are read there when no preview is saved).
@@ -256,7 +259,7 @@ pub struct Options<'a> {
     pub redo: bool,
     /// Stop after this many photos (0 = all).
     pub limit: usize,
-    pub progress: Option<&'a (dyn Fn(usize, usize, &str) + Sync)>,
+    pub progress: Option<&'a ProgressFn>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -347,7 +350,6 @@ pub fn run(store: &Store, mut opt: Options) -> Result<RunResult> {
             });
         }
     });
-    drop(shared);
     for (id, es) in lists {
         store.save_entries(&id, es)?;
     }

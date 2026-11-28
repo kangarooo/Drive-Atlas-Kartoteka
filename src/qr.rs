@@ -216,7 +216,7 @@ impl Grid {
         let data = mask; // level M is 00
         let mut rem = data;
         for _ in 0..10 {
-            rem = rem << 1 ^ (rem >> 9) * 0x537;
+            rem = (rem << 1) ^ ((rem >> 9) * 0x537);
         }
         let bits = (data << 10 | rem) ^ 0x5412;
         let bit = |i: usize| bits >> i & 1 == 1;
@@ -241,7 +241,7 @@ impl Grid {
     fn version_bits(&mut self, v: usize) {
         let mut rem = v;
         for _ in 0..12 {
-            rem = rem << 1 ^ (rem >> 11) * 0x1F25;
+            rem = (rem << 1) ^ ((rem >> 11) * 0x1F25);
         }
         let bits = v << 12 | rem;
         for i in 0..18 {
@@ -342,7 +342,7 @@ fn place(v: usize, cw: &[u8]) -> Code {
         t.mask(m);
         t.format_bits(m);
         let s = t.penalty();
-        if best.as_ref().is_none_or(|(b, _)| s < *b) {
+        if best.as_ref().map_or(true, |(b, _)| s < *b) {
             best = Some((s, t.dark));
         }
     }
