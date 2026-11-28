@@ -4,14 +4,14 @@
 remembers every file and folder on it – with dates, sizes and photo details –
 so you can browse and search it even when it is unplugged.
 
-This branch (`drive-atlas-rust`) is a **complete rewrite in Rust**. Every part of
+This is the **Rust version** (branch `main`, also `drive-atlas-rust`), a complete rewrite of the Go version. Every part of
 the Go version has been ported (the table below), plus a few new things.
 
 | Branch | Language | Window app | Releases |
 |---|---|---|---|
-| `main` | Go | own app window (Wails), since 1.8.0 | `v1.8.0`… titled "· Go · app window (Wails)", extra tags `go-wails-v…` |
+| `drive-atlas-go-wails` (was `main` until 2.0.0) | Go | own app window (Wails), since 1.8.0 | `v1.8.0`… titled "· Go · app window (Wails)", extra tags `go-wails-v…` |
 | `drive-atlas-go-web` | Go | in the web browser (0.1.0 – 1.7.0) | titled "· Go · browser window", extra tags `go-web-v…` |
-| **`drive-atlas-rust`** | **Rust** | own app window (wry: WebView2 / WKWebView / WebKitGTK) | **`rust-v2.0.0`…** titled "· Rust · terminal and app window" (the `-alpha` ones before it were previews) |
+| **`main`**, `drive-atlas-rust` | **Rust** | own app window (wry: WebView2 / WKWebView / WebKitGTK) | **`rust-v2.0.0`…** titled "· Rust · terminal and app window" (the `-alpha` ones before it were previews) |
 
 ## Same catalog as the Go version
 

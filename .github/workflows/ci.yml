@@ -2,10 +2,10 @@ name: Rust CI
 
 on:
   push:
-    branches: [drive-atlas-rust]
+    branches: [main, drive-atlas-rust]
     tags: ["rust-v*"]
   pull_request:
-    branches: [drive-atlas-rust]
+    branches: [main, drive-atlas-rust]
   workflow_dispatch:
     inputs:
       tag:
