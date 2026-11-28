@@ -27,16 +27,13 @@ pub(crate) fn extra_bin() -> Vec<PathBuf> {
 
 pub(crate) fn is_exec(p: &Path) -> bool {
     let Ok(m) = std::fs::metadata(p) else { return false };
-    if m.is_dir() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        m.permissions().mode() & 0o111 != 0
+        !m.is_dir() && m.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(unix))]
-    true
+    !m.is_dir()
 }
 
 /// A JSON array, or one JSON object per line (docker --format '{{json .}}').
