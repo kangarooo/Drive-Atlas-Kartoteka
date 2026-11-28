@@ -31,6 +31,11 @@ impl GoTime {
         }
         GoTime(Local.timestamp_opt(secs, 0).single().map(|t| t.fixed_offset()))
     }
+    /// A file time, in local time with nanoseconds.
+    pub fn from_system(t: std::time::SystemTime) -> Self {
+        let dt: DateTime<Local> = t.into();
+        GoTime(Some(dt.fixed_offset()))
+    }
     pub fn utc(&self) -> Option<DateTime<Utc>> {
         self.0.map(|t| t.with_timezone(&Utc))
     }

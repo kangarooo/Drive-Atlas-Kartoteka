@@ -4,6 +4,7 @@
 //! version (drives.json, files/<id>.jsonl.gz, favorites.json, the
 //! `.drive-atlas-id` marker), so both can be used on the same drives.
 
+pub mod apps;
 pub mod catalog;
 pub mod cull;
 pub mod diff;
@@ -30,5 +31,6 @@ pub mod scan;
 pub mod similar;
 pub mod tidy;
 pub mod understand;
+pub mod vault;
 pub mod versions;
 pub mod xmp;

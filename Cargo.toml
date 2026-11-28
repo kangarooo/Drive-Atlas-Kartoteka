@@ -17,6 +17,7 @@ name = "drive-atlas"
 path = "src/main.rs"
 
 [dependencies]
+aes-gcm = "0.10"
 anyhow = "1"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
@@ -27,6 +28,7 @@ flate2 = "1"
 getrandom = "0.3"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+pbkdf2 = "0.12"
 quick-xml = "0.38"
 rand = "0.9"
 regex = "1"
