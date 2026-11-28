@@ -170,6 +170,17 @@ jobs:
             Windows) "$exe.exe" | cat ;;
             *) "$exe" ;;
           esac
+      - name: Linux – screenshot of the real window (printed into the log as base64)
+        if: matrix.goos == 'linux' && matrix.arch == 'amd64' && github.event_name == 'pull_request'
+        env:
+          DRIVE_ATLAS_HOME: ${{ runner.temp }}/catalog2
+        run: |
+          sudo apt-get install -y -qq imagemagick >/dev/null
+          mkdir -p "$HOME/Pictures/Holiday 2025" && for i in 1 2 3; do convert -size 800x600 plasma: "$HOME/Pictures/Holiday 2025/IMG_000$i.jpg"; done
+          go run ./cmd/drive-atlas add "$HOME/Pictures" --label "Pictures" >/dev/null 2>&1 || true
+          xvfb-run -a -s "-screen 0 1400x940x24" sh -c './desktop-dist/drive-atlas-window-linux-amd64 >/dev/null 2>&1 & sleep 9; import -window root shot.png; kill $!' || true
+          convert shot.png -resize 1100x -quality 80 shot.jpg
+          echo "SHOT-BEGIN"; base64 -w0 shot.jpg; echo; echo "SHOT-END"
       - name: Keep go.sum and the dependencies (for offline builds)
         if: matrix.goos == 'linux' && matrix.arch == 'amd64'
         working-directory: desktop
