@@ -53,6 +53,13 @@ the Go version reads the Rust-written catalog.
 | Window app (`gui`, `drive-atlas-window`): the same screens (`ui/index.html`) and the same 57 API routes as Go | ✅ |
 | New drive popup with naming and speed test, scan progress (percent, folder, speed), interrupted scans continue, previews on/off any time | ✅ new in 2.0.0 |
 
+## Install
+
+Download from the [latest release](https://github.com/kangarooo/Drive-Atlas-Kartoteka/releases/latest):
+`.deb` for Ubuntu/Kubuntu/Debian (`sudo apt install ./drive-atlas_<version>_amd64.deb`, upgrades 1.x),
+`.tar.gz` with `install.sh` for other Linux, a `.zip` with the Mac app, or the `.exe` for Windows.
+The release notes have a table of which file is for which computer.
+
 ## Plugging in a drive
 
 - **A new drive** – the window app asks for its name and where it is kept, whether to save

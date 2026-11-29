@@ -61,6 +61,7 @@ jobs:
           - { os: windows-latest, target: aarch64-pc-windows-msvc, name: windows-arm64, exe: .exe }
           # The window app on Linux links WebKitGTK, so it is built for glibc, separately.
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-amd64, window_only: true }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-arm64, window_only: true }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +86,18 @@ jobs:
             cargo build --release --target ${{ matrix.target }} --bin drive-atlas
             cp target/${{ matrix.target }}/release/drive-atlas${{ matrix.exe }} dist/drive-atlas-rust-${{ matrix.name }}${{ matrix.exe }}
           fi
+      - name: Mac app (Drive Atlas.app in a zip)
+        if: runner.os == 'macOS'
+        run: |
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          app="dist/Drive Atlas.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources"
+          cp dist/drive-atlas-window-rust-${{ matrix.name }} "$app/MacOS/drive-atlas-window"
+          cp dist/drive-atlas-rust-${{ matrix.name }} "$app/MacOS/drive-atlas"
+          cp packaging/drive-atlas.icns "$app/Resources/drive-atlas.icns"
+          sed "s/VERSION/$ver/g" packaging/Info.plist > "$app/Info.plist"
+          codesign --force --deep -s - "dist/Drive Atlas.app"
+          (cd dist && ditto -c -k --keepParent "Drive Atlas.app" drive-atlas-rust-${{ matrix.name }}.zip && rm -rf "Drive Atlas.app")
       - uses: actions/upload-artifact@v4
         with:
           name: rust-${{ matrix.name }}${{ matrix.window_only && '-window' || '' }}
@@ -107,7 +120,14 @@ jobs:
           pattern: rust-*
           path: dist
           merge-multiple: true
-      - name: Publish (pre-release)
+      - name: Linux packages (.deb and .tar.gz)
+        run: |
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          for arch in amd64 arm64; do
+            win=dist/drive-atlas-window-rust-linux-$arch; [ -f "$win" ] || win=""
+            sh packaging/package-linux.sh "$ver" $arch dist/drive-atlas-rust-linux-$arch "$win" dist
+          done
+      - name: Publish
         run: |
           cd dist && sha256sum * > SHA256SUMS && cd ..
           ver="${TAG#rust-v}"

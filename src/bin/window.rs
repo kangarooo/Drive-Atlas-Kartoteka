@@ -48,6 +48,13 @@ fn from_response(res: h::Response) -> wry::http::Response<Vec<u8>> {
     b.body(res.body).unwrap_or_else(|_| wry::http::Response::new(Vec::new()))
 }
 
+/// The app's icon, for the title bar and the task bar.
+fn icon() -> Option<tao::window::Icon> {
+    let im = image::load_from_memory(include_bytes!("../../packaging/drive-atlas.png")).ok()?.to_rgba8();
+    let (w, h) = im.dimensions();
+    tao::window::Icon::from_rgba(im.into_raw(), w, h).ok()
+}
+
 fn report(msg: &str) {
     eprintln!("Drive Atlas: {msg}");
 }
@@ -65,8 +72,11 @@ fn run() -> anyhow::Result<()> {
     let server: Arc<Server> = Server::new(store, opt, String::new());
 
     let event_loop = EventLoop::new();
-    let window =
-        WindowBuilder::new().with_title("Drive Atlas").with_inner_size(tao::dpi::LogicalSize::new(1400.0, 900.0)).build(&event_loop)?;
+    let window = WindowBuilder::new()
+        .with_title("Drive Atlas")
+        .with_window_icon(icon())
+        .with_inner_size(tao::dpi::LogicalSize::new(1400.0, 900.0))
+        .build(&event_loop)?;
 
     let srv = server.clone();
     let builder = WebViewBuilder::new()

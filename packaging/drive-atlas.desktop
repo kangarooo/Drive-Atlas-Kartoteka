@@ -8,3 +8,4 @@ Icon=drive-atlas
 Terminal=false
 Categories=Utility;FileTools;Graphics;Photography;
 Keywords=drives;files;photos;duplicates;catalog;
+StartupWMClass=drive-atlas-window

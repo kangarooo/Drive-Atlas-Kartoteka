@@ -9,8 +9,8 @@ APPS="$HOME/.local/share/applications"
 ICONS="$HOME/.local/share/icons/hicolor/256x256/apps"
 mkdir -p "$BIN" "$APPS" "$ICONS"
 install -m 755 drive-atlas "$BIN/drive-atlas"
-# The window app (needs WebKitGTK 6.0 – Ubuntu/Kubuntu 24.04 and newer; on older
-# systems Drive Atlas opens in the web browser instead).
+# The window app (needs WebKitGTK 4.1: sudo apt install libwebkit2gtk-4.1-0 –
+# without it Drive Atlas opens in the web browser instead).
 [ -f drive-atlas-window ] && install -m 755 drive-atlas-window "$BIN/drive-atlas-window"
 install -m 644 drive-atlas.png "$ICONS/drive-atlas.png"
 sed "s|^Exec=.*|Exec=$BIN/drive-atlas gui --quit-when-closed|" drive-atlas.desktop > "$APPS/drive-atlas.desktop"

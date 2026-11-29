@@ -1,6 +1,7 @@
 # AppArmor profile for the Drive Atlas window app. It confines nothing; it
 # only lets WebKitGTK's web-content sandbox (bubblewrap) create the user
-# namespaces it needs on Ubuntu 24.04 and newer.
+# namespaces it needs on Ubuntu 24.04 and newer, should it be turned on
+# (Drive Atlas 1.x used WebKitGTK 6.0, where it always is).
 abi <abi/4.0>,
 include <tunables/global>
 
